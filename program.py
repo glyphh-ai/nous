@@ -79,6 +79,8 @@ def network(ctx: Ctx, inputs: dict[str, Any]) -> Result:
     nodes, edges = [], []
     for node in ctx.graph.nodes("program", limit=200):
         name = str(node.get("key"))
+        if not (node.get("props") or {}).get("version"):
+            continue  # only a name another program may call (an empty nous_cap_* slot), not a program
         p = _program(node, _runs(total, name))
         p["runs_recent"] = _runs(today, name)
         nodes.append(p)

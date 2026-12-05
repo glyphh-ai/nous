@@ -2,7 +2,9 @@
 
     observe    {}  what the page draws, all of it read from the runtime: the network (nous_discover.network), the
                loop's state (nous_loop.status), the evaluations by pathway (nous_evaluate.summary), the latest runs
-               (ctx.history), the objectives, requirements and constructions (the graph).
+               (ctx.history), the objectives, requirements and constructions (the graph). One snapshot serves every
+               visitor: it is read again at most every FRESH seconds, by one run at a time (a lease in this program's
+               database); while it is being read, everyone else gets the last one, marked with its age.
     say        {text, history?}  a visitor's words to Nous (nous_interact.respond).
     speak      {text}  a reply read aloud (nous_voice.speak).
     challenge  {text, expected?}  a problem for the loop (nous_interact.challenge).
@@ -12,10 +14,16 @@ person. The page follows the Nous programs' events (app.streams) and draws only 
 
 from __future__ import annotations
 
+import json
+import time
+import uuid
 from typing import Any
 
 from rrotor import Ctx, Result
 from rrotor.errors import CallError, GraphError, HistoryError
+
+FRESH = 20  # seconds a snapshot is served before it is read again
+LEASE = 120  # seconds one run may hold the read before another may take it over (a run that died holding it)
 
 
 def _called(ctx: Ctx, program: str, function: str, inputs: dict[str, Any] | None = None) -> Any:
@@ -33,7 +41,8 @@ def _nodes(ctx: Ctx, type_: str, limit: int) -> list[dict[str, Any]]:
     return [{"key": n.get("key"), "title": n.get("title"), "props": n.get("props") or {}} for n in rows]
 
 
-def observe(ctx: Ctx, inputs: dict[str, Any]) -> Result:
+def _read(ctx: Ctx) -> dict[str, Any]:
+    """Everything the page draws, read now."""
     try:
         runs = [
             {k: r.get(k) for k in ("program", "function", "status", "caller", "created_at", "seconds")}
@@ -41,17 +50,61 @@ def observe(ctx: Ctx, inputs: dict[str, Any]) -> Result:
         ]
     except HistoryError:
         runs = []
-    return Result.done(
-        {
-            "network": _called(ctx, "nous_discover", "network"),
-            "loop": _called(ctx, "nous_loop", "status"),
-            "evaluation": _called(ctx, "nous_evaluate", "summary"),
-            "runs": runs,
-            "objectives": _nodes(ctx, "nous_objective", 30),
-            "requirements": _nodes(ctx, "nous_requirement", 30),
-            "constructions": _nodes(ctx, "nous_construction", 30),
-        }
-    )
+    return {
+        "network": _called(ctx, "nous_discover", "network"),
+        "loop": _called(ctx, "nous_loop", "status"),
+        "evaluation": _called(ctx, "nous_evaluate", "summary"),
+        "runs": runs,
+        "objectives": _nodes(ctx, "nous_objective", 30),
+        "requirements": _nodes(ctx, "nous_requirement", 30),
+        "constructions": _nodes(ctx, "nous_construction", 30),
+    }
+
+
+def _schema(ctx: Ctx) -> None:
+    with ctx.db:
+        ctx.db.execute("create table if not exists snapshot (id integer primary key check (id = 1), at real, body text)")
+        ctx.db.execute("create table if not exists lease (id integer primary key check (id = 1), holder text, until real)")
+        ctx.db.execute("insert or ignore into lease (id, holder, until) values (1, null, 0)")
+
+
+def _last(ctx: Ctx) -> tuple[float, dict[str, Any]] | None:
+    row = ctx.db.execute("select at, body from snapshot where id = 1").fetchone()
+    return (float(row[0]), json.loads(row[1])) if row else None
+
+
+def _take(ctx: Ctx, holder: str, now: float) -> bool:
+    """The read for this run alone, unless another run holds it and is still within its lease."""
+    with ctx.db:
+        taken = ctx.db.execute(
+            "update lease set holder = ?, until = ? where id = 1 and until < ?", (holder, now + LEASE, now)
+        ).rowcount
+    return taken == 1
+
+
+def _served(body: dict[str, Any], at: float, now: float) -> Result:
+    return Result.done({**body, "read_at": at, "age": round(now - at, 1)})
+
+
+def observe(ctx: Ctx, inputs: dict[str, Any]) -> Result:
+    _schema(ctx)
+    now = time.time()
+    last = _last(ctx)
+    if last and now - last[0] < FRESH:
+        return _served(last[1], last[0], now)
+    holder = uuid.uuid4().hex
+    if not _take(ctx, holder, now):
+        # another run is reading it: the last snapshot, however old, rather than a second read of everything
+        return _served(last[1], last[0], now) if last else Result.done({"warming": True})
+    try:
+        body = _read(ctx)
+        at = time.time()
+        with ctx.db:
+            ctx.db.execute("insert or replace into snapshot (id, at, body) values (1, ?, ?)", (at, json.dumps(body)))
+    finally:
+        with ctx.db:
+            ctx.db.execute("update lease set holder = null, until = 0 where id = 1 and holder = ?", (holder,))
+    return _served(body, at, time.time())
 
 
 def say(ctx: Ctx, inputs: dict[str, Any]) -> Result:

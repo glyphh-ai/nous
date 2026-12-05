@@ -5,6 +5,7 @@
   "python": "3.13",
   "graph": "read",
   "history": "read",
+  "databases": ["sqlite"],
   "app": {
     "entry": "index.html",
     "type": "page",

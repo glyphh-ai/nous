@@ -88,7 +88,7 @@ def tick(ctx: Ctx, inputs: dict[str, Any]) -> Result:
         ctx.emit("loop", phase="objective", key=key, title=(node.get("title") or "")[:120])
         hit = _composed(ctx, text, allowed, steps)
         tokens: dict[str, int] = {}
-        requirement = None
+        requirement, failure = None, None
         if hit:
             pathway, answer, programs = "composed", hit["answer"], [hit["program"]]
         else:
@@ -98,6 +98,8 @@ def tick(ctx: Ctx, inputs: dict[str, Any]) -> Result:
                 got = {"answer": "", "error": err.code}
             answer, tokens, requirement = str(got.get("answer") or ""), got.get("tokens") or {}, got.get("requirement")
             pathway = "generative" if answer else "none"
+            if not answer:
+                failure = got.get("error") or ("the daily budget of model calls is spent" if got.get("budget") else "no answer came back")
             programs = ["nous_interact"]
             generative += 1
             steps.append({"step": "infer", "program": "nous_interact.attempt", "computable": got.get("computable")})
@@ -136,6 +138,7 @@ def tick(ctx: Ctx, inputs: dict[str, Any]) -> Result:
                         "evaluation": evaluation,
                         "inference_tokens": sum(tokens.values()),
                         "steps": steps[-12:],
+                        "failure": str(failure)[:300] if failure else None,
                         "answered_at": dt.datetime.now(dt.UTC).isoformat(),
                     },
                 }

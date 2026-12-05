@@ -62,6 +62,11 @@ h1{display:inline-block;margin-top:18px;font-weight:300;font-size:clamp(64px,10v
 .live .dot{width:8px;height:8px;border-radius:50%;background:#555}
 .live.on .dot{background:var(--cyan);box-shadow:0 0 0 0 #22d3ee88;animation:ping 2s infinite}
 .live.on{color:var(--cyan-light)}
+/* what went wrong, said to the visitor */
+.alert{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:20;max-width:min(560px,calc(100vw - 28px));padding:10px 16px;border:1px solid #ff5d7366;border-radius:12px;background:#1a0a10ee;color:#ffb3bf;font:500 13px/1.45 var(--sans);box-shadow:0 8px 30px #0008;backdrop-filter:blur(8px)}
+.alert div+div{margin-top:4px}
+.chmsg{margin-top:10px;font-size:13px;color:var(--muted)}.chmsg.bad{color:#ff8a9b}
+.obj .why{margin-top:6px;font-size:12.5px;color:#ff8a9b}
 @keyframes ping{0%{box-shadow:0 0 0 0 #22d3ee88}70%{box-shadow:0 0 0 9px #22d3ee00}100%{box-shadow:0 0 0 0 #22d3ee00}}
 
 /* tooltip over a node */
@@ -218,6 +223,7 @@ nav.tabs button[aria-selected=true]::after{content:"";position:absolute;left:10p
     <p class="sub">An open experiment in computational intelligence. One evolving network of executable programs, built on Computational Hopfield Networks. Every answer says how it was made.</p>
   </header>
   <div class="live" id="live"><span class="dot"></span><span id="liveText">connecting</span></div>
+  <div class="alert" id="alert" role="alert" hidden></div>
   <div class="tip" id="tip"></div>
   <div class="strip">
     <div>
@@ -308,6 +314,7 @@ nav.tabs button[aria-selected=true]::after{content:"";position:absolute;left:10p
         <label for="chExp">The answer, if you know it (optional, for scoring)</label>
         <input id="chExp" maxlength="200" placeholder="e.g. 385">
         <button class="btn" id="chSend" type="submit">Submit challenge</button>
+        <div class="chmsg" id="chMsg" role="status"></div>
       </form>
       <div class="h">Objectives</div>
       <div id="objectives"></div>
@@ -337,7 +344,7 @@ const PATH = { deterministic: ["computed", "COMPUTED"], composed: ["composed", "
 async function api(fn, body = {}) {
   const r = await fetch(`call/${fn}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let j = null; try { j = await r.json(); } catch {}
-  if (!r.ok) throw new Error((j && (j.message || j.error || j.code)) || `HTTP ${r.status}`);
+  if (!r.ok) { const e = j && (j.error || j); throw new Error((e && (e.message || e.code || (typeof e === "string" && e))) || `HTTP ${r.status}`); }
   if (j.status !== "done") throw new Error(j.prompt || (j.data && (j.data.reason || j.data.message)) || j.status);
   return j.data;
 }
@@ -584,8 +591,12 @@ function connect() {
   let es;
   try { es = new EventSource("events"); } catch { return; }
   const live = $("#live");
-  es.onopen = () => { live.classList.add("on"); $("#liveText").textContent = "live"; };
-  es.onerror = () => { live.classList.remove("on"); $("#liveText").textContent = "reconnecting"; };
+  let lost = null;
+  es.onopen = () => { live.classList.add("on"); $("#liveText").textContent = "live"; clearTimeout(lost); lost = null; problem("events"); };
+  es.onerror = () => {
+    live.classList.remove("on"); $("#liveText").textContent = "reconnecting";
+    if (!lost) lost = setTimeout(() => problem("events", "The live feed from Nous is down, so the network isn't moving. Still trying to reconnect."), 15000);
+  };
   const handle = m => { try { onEvent(JSON.parse(m.data)); } catch {} };
   TOPICS.forEach(t => es.addEventListener(t, handle)); es.onmessage = handle;
 }
@@ -595,8 +606,17 @@ setInterval(() => { if ($("#live").classList.contains("on") && lastEvent) $("#li
 /* ---------- observe: one read of everything the page draws ---------- */
 let state = null, soon = null;
 function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 1500); }
+const problems = {};
+function problem(key, msg) {
+  if (msg) problems[key] = msg; else delete problems[key];
+  const list = Object.values(problems), box = $("#alert");
+  box.hidden = !list.length; box.innerHTML = list.map(m => `<div>${esc(m)}</div>`).join("");
+}
 async function refresh() {
-  try { state = await api("observe"); } catch (e) { return; }
+  try { state = await api("observe"); problem("observe"); }
+  catch (e) { problem("observe", `Nous can't be read right now (${e.message}). Trying again shortly.`); setTimeout(refresh, 8000); return; }
+  const parts = { network: "its network", loop: "its loop", evaluation: "its evaluations" };
+  for (const [k, label] of Object.entries(parts)) problem(k, state[k] && state[k].error ? `Couldn't read ${label} (${state[k].error}).` : null);
   if (state.network && state.network.nodes) setNetwork(state.network);
   renderStats(); renderObserve(); renderCatalog(); renderObjectives(); renderEvolve();
 }
@@ -636,7 +656,7 @@ $("#find").addEventListener("input", renderCatalog);
 function chipPath(p) { const [cls, label] = PATH[p] || ["", p || "–"]; return `<span class="chip ${cls}">${label}</span>`; }
 function renderObjectives() {
   const list = (state.objectives || []);
-  $("#objectives").innerHTML = list.map(o => { const p = o.props || {}; return `<div class="obj"><div class="t">${esc(o.title)}</div>${p.answer ? `<div class="a">${esc(p.answer)}</div>` : ""}<div class="meta"><span class="chip st-${esc(p.status)}">${esc(p.status)}</span>${p.pathway ? chipPath(p.pathway) : ""}${(p.programs || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${p.evaluation && p.evaluation.passed != null ? `<span class="chip ${p.evaluation.passed ? "ok" : "fail"}">${p.evaluation.passed ? "passed" : "failed"} checks</span>` : ""}<span class="chip">${ago(p.created_at)} ago</span></div></div>`; }).join("") || `<div class="empty">No challenges yet. Be the first.</div>`;
+  $("#objectives").innerHTML = list.map(o => { const p = o.props || {}; return `<div class="obj"><div class="t">${esc(o.title)}</div>${p.answer ? `<div class="a">${esc(p.answer)}</div>` : ""}<div class="meta"><span class="chip st-${esc(p.status)}">${esc(p.status)}</span>${p.pathway ? chipPath(p.pathway) : ""}${(p.programs || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${p.evaluation && p.evaluation.passed != null ? `<span class="chip ${p.evaluation.passed ? "ok" : "fail"}">${p.evaluation.passed ? "passed" : "failed"} checks</span>` : ""}<span class="chip">${ago(p.created_at)} ago</span></div>${p.failure && p.status !== "solved" ? `<div class="why">Not answered: ${esc(p.failure)}</div>` : p.status === "open" && !p.attempts ? `<div class="note" style="font-size:12px;margin-top:6px">Waiting for the loop to take it.</div>` : ""}</div>`; }).join("") || `<div class="empty">No challenges yet. Be the first.</div>`;
 }
 function renderEvolve() {
   $("#constructions").innerHTML = (state.constructions || []).map(c => { const p = c.props || {}; return `<div class="obj"><div class="t">${esc(c.title)}</div><div class="meta"><span class="chip">${esc(p.state)}</span><span class="chip">v${esc(p.version)}</span><span class="chip">${esc(p.model)}</span><span class="chip">${ago(p.at)} ago</span></div></div>`; }).join("") || `<div class="empty">None yet. The first capability Nous builds for itself will appear here, after a human approves it.</div>`;
@@ -728,14 +748,18 @@ const bars = $$("#wave i"), freq = new Uint8Array(128);
 /* ---------- challenge ---------- */
 $("#chForm").addEventListener("submit", async e => {
   e.preventDefault(); const text = $("#chText").value.trim(); if (text.length < 4) return;
-  const btn = $("#chSend"); btn.disabled = true; btn.textContent = "Taking it…";
+  const btn = $("#chSend"), msg = $("#chMsg"); btn.disabled = true; btn.textContent = "Taking it…"; msg.className = "chmsg"; msg.textContent = "";
   try {
     const exp = $("#chExp").value.trim();
     await api("challenge", exp ? { text, expected: exp } : { text });
-    $("#chText").value = ""; $("#chExp").value = ""; btn.textContent = "Taken. Watch the loop.";
+    $("#chText").value = ""; $("#chExp").value = "";
+    msg.textContent = "Taken. The loop is working on it; its answer appears under Objectives.";
     travel("nous_app", "nous_interact"); refreshSoon();
-  } catch (err) { btn.textContent = /E_RATE|429/.test(err.message) ? "Too many just now" : "Not taken: " + err.message.slice(0, 40); }
-  setTimeout(() => { btn.disabled = false; btn.textContent = "Submit challenge"; }, 4000);
+  } catch (err) {
+    msg.className = "chmsg bad";
+    msg.textContent = /E_RATE|429/.test(err.message) ? "Too many challenges from here just now. Wait a minute and try again." : `Not taken: ${err.message}`;
+  }
+  btn.disabled = false; btn.textContent = "Submit challenge";
 });
 </script>
 </body>

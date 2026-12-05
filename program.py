@@ -77,7 +77,7 @@ def network(ctx: Ctx, inputs: dict[str, Any]) -> Result:
     total = ctx.history.counts()
     today = ctx.history.counts(since=since)
     nodes, edges = [], []
-    for node in ctx.graph.nodes("program", limit=500):
+    for node in ctx.graph.nodes("program", limit=200):
         name = str(node.get("key"))
         p = _program(node, _runs(total, name))
         p["runs_recent"] = _runs(today, name)

@@ -1,0 +1,50 @@
+{
+  "name": "nous_construct",
+  "description": "Nous's governed construction: keeps the computational requirements no capability answered, and builds one into a new capability only when none exists to reuse: a construction model writes it, it is checked and tested in isolation here, and proposed to the admin, who alone approves it.",
+  "python": "3.13",
+  "databases": ["sqlite"],
+  "graph": "write",
+  "propose": true,
+  "clis": ["claude"],
+  "contract": {
+    "classifications": ["COMPOSE", "ACT"],
+    "purpose": "Turn unresolved computational requirements into proposed, tested capabilities, reusing what exists first.",
+    "consumes": ["graph:program"],
+    "produces": ["graph:nous_requirement", "graph:nous_construction", "sqlite:nous_construct"],
+    "side_effects": "internal",
+    "idempotent": false
+  },
+  "functions": {
+    "requirement": {
+      "description": "Keep an unresolved requirement, counted when it comes again",
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 4, "maxLength": 1000 },
+          "objective": { "type": "string", "maxLength": 1000 },
+          "source": { "type": "string", "maxLength": 40 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pending": {
+      "description": "The requirements waiting to be built, the most asked first",
+      "inputs": { "type": "object", "additionalProperties": false }
+    },
+    "build": {
+      "description": "Construct one requirement: reuse, or build, test in isolation and propose",
+      "calls": ["nous_discover.find"],
+      "inputs": {
+        "type": "object",
+        "properties": { "requirement": { "type": "string", "maxLength": 64 } },
+        "additionalProperties": false
+      }
+    },
+    "proposals": {
+      "description": "What was built and proposed, and how each stands",
+      "inputs": { "type": "object", "additionalProperties": false }
+    }
+  },
+  "limits": { "seconds": 600, "memory_mb": 512 }
+}

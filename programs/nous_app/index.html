@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>NOUS · An open experiment in computational intelligence</title>
+<meta name="description" content="Nous: an open experiment in computational intelligence, a network of executable programs on rrotor that grows. How intelligent can we make it together?">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#000;--surface:#0a0a0a;--surface-2:#111014;--border:#2a2a2a;--border-2:#4a4a4a;
+  --text:#fff;--muted:#b4b4b4;--dim:#999;
+  --accent:#b066ff;--accent-light:#c68cff;--accent-dim:#7e22ce;--accent-glow:#b066ff33;
+  --cyan:#22d3ee;--cyan-light:#67e8f9;--cyan-glow:#22d3ee33;--pink:#ec4899;
+  --ok:#3ddc84;--warn:#f5b84b;--bad:#ff5d73;
+  --grad-text:linear-gradient(100deg,#e2c6ff 0%,#c68cff 22%,#b066ff 46%,#8b5cf6 66%,#22d3ee 100%);
+  --sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --panel-w:min(440px,38vw);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text)}
+body{font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+::selection{background:#b066ff55}
+
+/* the stage: the network fills it; the panel floats on the right */
+.stage{position:fixed;inset:0}
+#net{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+.grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(55% 60% at 40% 50%,#000 10%,transparent 75%);mask-image:radial-gradient(55% 60% at 40% 50%,#000 10%,transparent 75%)}
+.vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 40% 50%,transparent 55%,#000 100%)}
+
+/* header */
+header{position:absolute;top:0;left:0;right:calc(var(--panel-w) + 40px);padding:max(26px,env(safe-area-inset-top)) 34px 0;pointer-events:none;z-index:2}
+.presents{display:flex;align-items:center;gap:12px;font:500 11px/1 var(--mono);letter-spacing:.32em;color:var(--muted);text-transform:uppercase;animation:rise .9s cubic-bezier(.2,.8,.2,1) both}
+.presents img{height:17px;width:auto;display:block;opacity:.95}
+h1{display:inline-block;margin-top:18px;font-weight:300;font-size:clamp(64px,10vw,148px);line-height:.86;letter-spacing:.14em;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 40px #b066ff40);animation:rise 1s .08s cubic-bezier(.2,.8,.2,1) both;user-select:none}
+.tag{margin-top:18px;font-size:clamp(17px,1.6vw,22px);font-weight:500;letter-spacing:-.01em;max-width:30ch;animation:rise 1s .16s cubic-bezier(.2,.8,.2,1) both}
+.sub{margin-top:6px;color:var(--muted);font-size:14px;max-width:46ch;animation:rise 1s .22s cubic-bezier(.2,.8,.2,1) both}
+
+/* live strip: the runtime's numbers */
+.strip{position:absolute;left:34px;bottom:max(26px,env(safe-area-inset-bottom));right:calc(var(--panel-w) + 40px);display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px;z-index:2;pointer-events:none}
+.stats{display:flex;gap:26px;flex-wrap:wrap}
+.stat{font-family:var(--mono)}
+.stat b{display:block;font:500 22px/1.1 var(--mono);color:var(--text);font-variant-numeric:tabular-nums}
+.stat span{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font:400 10.5px var(--mono);letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.legend .real{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.legend .node{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.legend .amb{background:#b066ff40}
+.legend .line{width:16px;height:2px;border-radius:2px;background:linear-gradient(90deg,#b066ff,#22d3ee);vertical-align:3px}
+.powered{font:400 10.5px var(--mono);letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+.powered em{font-style:normal;color:var(--accent-light)}
+
+/* live dot */
+.live{position:absolute;top:max(30px,env(safe-area-inset-top));right:calc(var(--panel-w) + 46px);display:flex;align-items:center;gap:9px;font:500 10.5px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--muted);z-index:3}
+.live .dot{width:8px;height:8px;border-radius:50%;background:#555}
+.live.on .dot{background:var(--cyan);box-shadow:0 0 0 0 #22d3ee88;animation:ping 2s infinite}
+.live.on{color:var(--cyan-light)}
+@keyframes ping{0%{box-shadow:0 0 0 0 #22d3ee88}70%{box-shadow:0 0 0 9px #22d3ee00}100%{box-shadow:0 0 0 0 #22d3ee00}}
+
+/* tooltip over a node */
+.tip{position:absolute;pointer-events:none;z-index:4;min-width:180px;max-width:300px;padding:10px 12px;border-radius:10px;background:#0b0a0eee;border:1px solid var(--border);box-shadow:0 20px 50px -20px #b066ff66;font-size:12px;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s}
+.tip.show{opacity:1;transform:none}
+.tip b{font:500 12px var(--mono);color:var(--accent-light)}
+.tip p{color:var(--muted);margin-top:4px}
+.tip .k{font:400 10.5px var(--mono);color:var(--dim);margin-top:6px}
+
+/* the panel */
+.panel{position:absolute;top:18px;right:18px;bottom:18px;width:var(--panel-w);display:flex;flex-direction:column;border-radius:22px;background:linear-gradient(180deg,#0f0d13ee,#070708f2);border:1px solid var(--border);box-shadow:0 40px 100px -40px #b066ff55,inset 0 1px 0 #ffffff0d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:5;overflow:hidden;animation:rise 1s .3s cubic-bezier(.2,.8,.2,1) both}
+.panel::before{content:"";position:absolute;inset:0;border-radius:22px;padding:1px;background:linear-gradient(140deg,#b066ff88,transparent 30%,transparent 70%,#22d3ee66);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+nav.tabs{display:flex;gap:2px;padding:10px 10px 0;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{flex:none;background:none;border:0;padding:10px 12px 12px;font:500 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);cursor:pointer;position:relative;transition:color .2s}
+nav.tabs button:hover{color:var(--text)}
+nav.tabs button[aria-selected=true]{color:var(--text)}
+nav.tabs button[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--cyan))}
+.view{display:none;flex:1;min-height:0;flex-direction:column}
+.view.on{display:flex}
+.scroll{flex:1;min-height:0;overflow-y:auto;padding:16px 18px;scrollbar-width:thin;scrollbar-color:#2a2a2a transparent}
+.h{font:500 10.5px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin:18px 0 10px}
+.h:first-child{margin-top:2px}
+.note{font-size:12.5px;color:var(--muted)}
+.note a{color:var(--accent-light)}
+
+/* interact */
+.chat{display:flex;flex-direction:column;gap:14px}
+.msg{max-width:92%;animation:rise .35s cubic-bezier(.2,.8,.2,1) both}
+.msg.me{align-self:flex-end;padding:10px 14px;border-radius:16px 16px 4px 16px;background:#1a1522;border:1px solid #2e2440;font-size:14px}
+.msg.nous{align-self:flex-start}
+.msg.nous .body{font-size:15px;line-height:1.6}
+.msg.nous .who{display:flex;align-items:center;gap:8px;margin-bottom:6px;font:500 10px var(--mono);letter-spacing:.2em;color:var(--accent-light);text-transform:uppercase}
+.msg.nous .who::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:#0c0c0e;font:500 10px var(--mono);letter-spacing:.06em;color:var(--muted);white-space:nowrap}
+.chip.computed{border-color:#22d3ee55;color:var(--cyan-light);background:#22d3ee0d}
+.chip.composed{border-color:#22d3ee55;color:var(--cyan-light);background:#22d3ee0d}
+.chip.generated{border-color:#b066ff55;color:var(--accent-light);background:#b066ff12}
+.chip.none{border-color:#ff5d7355;color:#ff9aa8}
+.chip.ok{color:var(--ok);border-color:#3ddc8444}
+.chip.fail{color:var(--bad);border-color:#ff5d7344}
+.chip button{background:none;border:0;color:inherit;cursor:pointer;font:inherit;padding:0}
+.typing{display:inline-flex;gap:5px;padding:6px 0}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes blink{0%,80%,100%{opacity:.2;transform:scale(.8)}40%{opacity:1;transform:none}}
+.steps{margin-top:8px;font:400 10.5px/1.7 var(--mono);color:var(--dim);display:none}
+.steps.show{display:block}
+.steps b{color:var(--muted);font-weight:500}
+.empty{padding:28px 6px;text-align:center;color:var(--dim);font-size:13px}
+.suggest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px}
+.suggest button{background:#0e0d11;border:1px solid var(--border);border-radius:999px;padding:7px 12px;font-size:12.5px;color:var(--muted);cursor:pointer;transition:border-color .2s,color .2s}
+.suggest button:hover{border-color:var(--accent);color:var(--text)}
+.composer{padding:12px;border-top:1px solid var(--border);background:#08080acc}
+.box{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 14px;border-radius:16px;background:#000;border:1px solid var(--border);transition:border-color .2s,box-shadow .2s}
+.box:focus-within{border-color:#b066ff88;box-shadow:0 0 0 4px #b066ff1a}
+.box textarea{flex:1;resize:none;border:0;outline:0;background:transparent;padding:9px 0;max-height:120px;font-size:15px;line-height:1.45}
+.box textarea::placeholder{color:#888}
+.icon{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;border:1px solid var(--border);background:#0e0d11;color:var(--muted);cursor:pointer;transition:all .2s}
+.icon:hover{color:var(--text);border-color:var(--border-2)}
+.icon svg{width:17px;height:17px}
+.icon.send{border:0;background:linear-gradient(135deg,var(--accent),#7e22ce);color:#fff;box-shadow:0 8px 24px -6px #b066ffaa}
+.icon.send:hover{filter:brightness(1.15)}
+.icon.send:disabled{opacity:.4;cursor:default;filter:none}
+.icon.on{color:var(--cyan-light);border-color:#22d3ee66;background:#22d3ee12}
+.icon.rec{color:#fff;background:var(--bad);border-color:var(--bad)}
+.controls{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font:400 10.5px var(--mono);letter-spacing:.06em;color:var(--dim)}
+.controls button{background:none;border:0;color:var(--muted);cursor:pointer;font:inherit;display:inline-flex;align-items:center;gap:6px}
+.controls button:hover{color:var(--text)}
+.wave{display:inline-flex;align-items:center;gap:2px;height:14px}
+.wave i{width:2px;height:3px;border-radius:2px;background:var(--cyan);transition:height .08s}
+
+/* observe */
+.feed{display:flex;flex-direction:column;gap:2px;font:400 11px/1.5 var(--mono)}
+.ev{display:grid;grid-template-columns:62px 104px 1fr;gap:8px;padding:5px 6px;border-radius:6px;animation:flash 1.6s ease-out both}
+.ev time{color:var(--dim)}
+.ev .p{color:var(--cyan-light);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev .d{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes flash{from{background:#22d3ee22}to{background:transparent}}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card{padding:12px;border-radius:12px;border:1px solid var(--border);background:#0b0a0e}
+.card b{display:block;font:500 20px var(--mono);font-variant-numeric:tabular-nums}
+.card span{font:400 9.5px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.bar{height:6px;border-radius:6px;background:#1a1a1a;overflow:hidden;display:flex;margin-top:8px}
+.bar i{display:block;height:100%}
+.rows{display:flex;flex-direction:column;gap:1px;font:400 11px/1.6 var(--mono)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:4px 2px;border-bottom:1px solid #141414;color:var(--muted)}
+.row .s-done{color:var(--ok)}.row .s-failed{color:var(--bad)}.row .s-waiting,.row .s-running{color:var(--warn)}
+
+/* explore */
+.prog{padding:13px 14px;border-radius:14px;border:1px solid var(--border);background:#0b0a0e;margin-bottom:8px;cursor:pointer;transition:border-color .2s,background .2s}
+.prog:hover{border-color:var(--border-2)}
+.prog.sel{border-color:#b066ff99;background:#140f1b}
+.prog .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.prog .name{font:500 13px var(--mono);color:var(--text)}
+.prog .name.nous{color:var(--accent-light)}
+.prog .name.cap{color:var(--cyan-light)}
+.prog .v{font:400 10.5px var(--mono);color:var(--dim)}
+.prog p{font-size:12.5px;color:var(--muted);margin-top:5px}
+.prog .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.prog .more{display:none;margin-top:10px;font:400 11px/1.6 var(--mono);color:var(--muted)}
+.prog.sel .more{display:block}
+.prog .more b{color:var(--text);font-weight:500}
+.search{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:#000;outline:0;font-size:13px;margin-bottom:10px}
+.search:focus{border-color:#b066ff88}
+
+/* challenge / evolve */
+.form textarea,.form input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--border);background:#000;outline:0;font-size:14px;resize:vertical}
+.form textarea:focus,.form input:focus{border-color:#b066ff88}
+.form label{display:block;font:500 10.5px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:12px 0 6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:11px 18px;border:0;border-radius:12px;background:linear-gradient(135deg,var(--accent),#7e22ce);color:#fff;font-weight:600;font-size:14px;cursor:pointer;box-shadow:0 10px 30px -8px #b066ffaa}
+.btn:disabled{opacity:.45;cursor:default}
+.obj{padding:12px 14px;border-radius:14px;border:1px solid var(--border);background:#0b0a0e;margin-bottom:8px}
+.obj .t{font-size:13.5px}
+.obj .a{font-size:13px;color:var(--muted);margin-top:6px}
+.obj .meta{margin-top:8px}
+.st-open{color:var(--warn)!important;border-color:#f5b84b44!important}
+.st-solved{color:var(--ok)!important;border-color:#3ddc8444!important}
+.st-unresolved{color:var(--bad)!important;border-color:#ff5d7344!important}
+
+/* mobile: the network on top, the panel below */
+@media (max-width:860px){
+  :root{--panel-w:100%}
+  body{overflow:auto}
+  .stage{position:relative;height:72vh;min-height:560px}
+  .stats{gap:14px;flex-wrap:nowrap}.stat span{font-size:8px;letter-spacing:.08em;white-space:nowrap}
+  .powered{display:none}
+  header{right:0;padding:max(18px,env(safe-area-inset-top)) 18px 0}
+  h1{font-size:clamp(56px,18vw,96px)}
+  .sub{display:none}
+  .strip{left:18px;right:18px;bottom:14px}
+  .legend{display:none}
+  .stats{gap:18px}.stat b{font-size:17px}
+  .live{right:18px;top:max(22px,env(safe-area-inset-top))}
+  .panel{position:relative;inset:auto;width:auto;margin:0 10px max(10px,env(safe-area-inset-bottom));height:78vh;min-height:520px;border-radius:20px}
+  .cards{grid-template-columns:repeat(3,1fr)}
+}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <canvas id="net" aria-label="Nous's network of programs, drawn from the runtime"></canvas>
+  <div class="grid" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <header>
+    <div class="presents"><img src="glyphh-logo.png" alt="Glyphh"><span>Labs presents</span></div>
+    <h1>NOUS</h1>
+    <p class="tag">How intelligent can we make it together?</p>
+    <p class="sub">An open experiment in computational intelligence. One evolving network of executable programs, built on Computational Hopfield Networks. Every answer says how it was made.</p>
+  </header>
+  <div class="live" id="live"><span class="dot"></span><span id="liveText">connecting</span></div>
+  <div class="tip" id="tip"></div>
+  <div class="strip">
+    <div>
+      <div class="stats" id="stats">
+        <div class="stat"><b id="sPrograms">–</b><span>programs</span></div>
+        <div class="stat"><b id="sRuns">–</b><span>runs · 24h</span></div>
+        <div class="stat"><b id="sCalls">–</b><span>program calls</span></div>
+        <div class="stat"><b id="sComputed">–</b><span>computed</span></div>
+        <div class="stat"><b id="sGenerated">–</b><span>generated</span></div>
+      </div>
+      <div class="legend" style="margin-top:14px">
+        <span><i class="real"></i>real event</span>
+        <span><i class="node"></i>program</span>
+        <span><i class="line"></i>call</span>
+        <span><i class="amb"></i>ambient, decorative</span>
+      </div>
+    </div>
+    <div class="powered">Powered by <em>rrotor</em> · Intelligence that compounds</div>
+  </div>
+</div>
+
+<aside class="panel" aria-label="Nous">
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="interact">Interact</button>
+    <button role="tab" aria-selected="false" data-tab="observe">Observe</button>
+    <button role="tab" aria-selected="false" data-tab="explore">Explore</button>
+    <button role="tab" aria-selected="false" data-tab="challenge">Challenge</button>
+    <button role="tab" aria-selected="false" data-tab="evolve">Evolve</button>
+  </nav>
+
+  <section class="view on" data-view="interact">
+    <div class="scroll" id="chatScroll">
+      <div class="chat" id="chat">
+        <div class="empty" id="chatEmpty">
+          Nous answers by computation when it can and by a small language model only when it must. Each reply shows which.
+          <div class="suggest">
+            <button>What are you?</button>
+            <button>What can you do?</button>
+            <button>How many programs ran today?</button>
+            <button>What is 1337 * 42?</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="composer">
+      <form class="box" id="sayForm">
+        <label class="sr" for="say">Say something to Nous</label>
+        <textarea id="say" rows="1" maxlength="600" placeholder="Say something to Nous…" autocomplete="off"></textarea>
+        <button type="button" class="icon" id="mic" title="Speak" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button type="submit" class="icon send" id="send" title="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </form>
+      <div class="controls">
+        <button type="button" id="mute"><span id="muteIcon">🔊</span><span id="muteText">voice on</span></button>
+        <span class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <button type="button" id="stopAudio" hidden>stop</button>
+        <span id="voiceState">kokoro · open source</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="observe">
+    <div class="scroll">
+      <div class="h">Live events · from the runtime</div>
+      <div class="feed" id="feed"><div class="empty">Waiting for the network to do something. Nothing here is simulated.</div></div>
+      <div class="h">Pathways · evaluated outcomes</div>
+      <div class="cards" id="pathCards"></div>
+      <div class="bar" id="pathBar"></div>
+      <div class="h">The loop</div>
+      <div class="rows" id="loopRows"></div>
+      <div class="h">Latest runs</div>
+      <div class="rows" id="runRows"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="explore">
+    <div class="scroll">
+      <input class="search" id="find" placeholder="Search capabilities and contracts…" autocomplete="off">
+      <div id="catalog"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="challenge">
+    <div class="scroll">
+      <p class="note">Give Nous a problem. Its loop takes it, discovers what can compute it, and uses generation only when nothing can. What it could not compute becomes a requirement for a new program.</p>
+      <form class="form" id="chForm">
+        <label for="chText">The problem</label>
+        <textarea id="chText" rows="3" maxlength="1000" placeholder="e.g. How many days are there between 2024-02-10 and 2025-03-01?"></textarea>
+        <label for="chExp">The answer, if you know it (optional, for scoring)</label>
+        <input id="chExp" maxlength="200" placeholder="e.g. 385">
+        <button class="btn" id="chSend" type="submit">Submit challenge</button>
+      </form>
+      <div class="h">Objectives</div>
+      <div id="objectives"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="evolve">
+    <div class="scroll">
+      <p class="note">Nous grows by programs, never by retraining a model. Unresolved requirements below are work anyone can build: programs proposed to Nous wait for a human admin before they run. Connect any MCP client to <a href="https://github.com/glyphh-ai/nous" target="_blank" rel="noopener">nous.glyphh.app/mcp</a>.</p>
+      <div class="h">Constructed capabilities</div>
+      <div id="constructions"></div>
+      <div class="h">Unresolved requirements</div>
+      <div id="requirements"></div>
+    </div>
+  </section>
+</aside>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => (n ?? 0).toLocaleString("en-US");
+const ago = iso => { if (!iso) return ""; const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000); return s < 60 ? `${s|0}s` : s < 3600 ? `${(s/60)|0}m` : s < 86400 ? `${(s/3600)|0}h` : `${(s/86400)|0}d`; };
+const PATH = { deterministic: ["computed", "COMPUTED"], composed: ["composed", "COMPOSED"], generative: ["generated", "GENERATED"], none: ["none", "NO ANSWER"] };
+
+async function api(fn, body = {}) {
+  const r = await fetch(`call/${fn}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error((j && (j.message || j.error || j.code)) || `HTTP ${r.status}`);
+  if (j.status !== "done") throw new Error(j.prompt || (j.data && (j.data.reason || j.data.message)) || j.status);
+  return j.data;
+}
+
+/* ---------- tabs ---------- */
+$$("nav.tabs button").forEach(b => b.addEventListener("click", () => {
+  $$("nav.tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+  $$(".view").forEach(v => v.classList.toggle("on", v.dataset.view === b.dataset.tab));
+}));
+
+/* ---------- the network: nodes and edges from the runtime, flashes from its events ---------- */
+const cv = $("#net"), g = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+const net = { nodes: new Map(), edges: [], hover: null, sel: null };
+const pulses = [], rings = [], dust = [];
+let voiceLevel = 0, lastFrame = performance.now();
+
+function size() {
+  const r = cv.getBoundingClientRect(); DPR = Math.min(2, devicePixelRatio || 1);
+  W = r.width; H = r.height; cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", size); size();
+for (let i = 0; i < 90; i++) dust.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.4 + .3, v: Math.random() * .00012 + .00003, a: Math.random() * Math.PI * 2 });
+
+function centre() {
+  const mobile = innerWidth <= 860;
+  const panel = mobile ? 0 : Math.min(440, innerWidth * .38) + 40;
+  return { x: (W - panel) * (mobile ? .5 : .6), y: H * (mobile ? .55 : .56) };
+}
+function radius() {
+  const mobile = innerWidth <= 860, panel = mobile ? 0 : Math.min(440, innerWidth * .38) + 40;
+  return mobile ? Math.min(W * .47, H * .32) : Math.max(120, Math.min((W - panel) * .4, H * .37));
+}
+function kindOf(n) {
+  if (n.name === "nous_loop") return "loop";
+  if (n.name.startsWith("nous_cap_")) return "cap";
+  if (n.name.startsWith("nous_")) return "nous";
+  if (n.kind === "cli") return "cli";
+  return "other";
+}
+function radiusOf(n) {
+  const runs = Object.values(n.runs || {}).reduce((a, b) => a + b, 0);
+  const base = { loop: 15, nous: 9, cap: 8, cli: 4.5, other: 6 }[n.k];
+  return base + Math.min(9, Math.log10(1 + runs) * 2.6);
+}
+function setNetwork(data) {
+  const c = centre(), seen = new Set();
+  (data.nodes || []).forEach((n, i) => {
+    seen.add(n.name);
+    const old = net.nodes.get(n.name), k = kindOf(n);
+    const a = (i / Math.max(1, data.nodes.length)) * Math.PI * 2;
+    const ring = k === "loop" ? 0 : k === "cli" ? 260 : 150;
+    net.nodes.set(n.name, Object.assign(old || { x: c.x + Math.cos(a) * ring, y: c.y + Math.sin(a) * ring, vx: 0, vy: 0, heat: 0, born: performance.now() }, n, { k }));
+  });
+  for (const name of [...net.nodes.keys()]) if (!seen.has(name)) net.nodes.delete(name);
+  const key = e => `${e.from}>${e.to}`, merged = new Map();
+  for (const e of data.edges || []) {
+    if (!net.nodes.has(e.from) || !net.nodes.has(e.to) || e.from === e.to) continue;
+    const m = merged.get(key(e)) || { from: e.from, to: e.to, declared: false, runs: 0 };
+    if (e.kind === "declared") m.declared = true; else m.runs += e.runs || 0;
+    merged.set(key(e), m);
+  }
+  net.edges = [...merged.values()];
+  for (const n of net.nodes.values()) n.r = radiusOf(n);
+  places();
+}
+// rings: the loop at the centre, Nous's programs around it, the capabilities it built beside them, the rest of the
+// runtime further out, the agent CLIs at the edge. Each node is pulled to its place on its ring.
+const RINGS = { loop: 0, nous: .46, cap: .7, other: .82, cli: 1 };
+function places() {
+  const groups = {};
+  for (const n of net.nodes.values()) (groups[n.k] = groups[n.k] || []).push(n);
+  for (const [k, list] of Object.entries(groups)) {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    const off = { nous: -Math.PI / 2, cap: -Math.PI / 3, other: Math.PI / 5, cli: Math.PI / 9 }[k] || 0;
+    list.forEach((n, i) => { n.ring = RINGS[k]; n.ang = off + (i / list.length) * Math.PI * 2; });
+  }
+}
+function step(dt) {
+  const c = centre(), k = Math.min(dt, 40) / 16, t = performance.now() / 1000;
+  const R = radius();
+  const spin = t * .018; // ambient: the whole network turns slowly; decorative
+  for (const n of net.nodes.values()) {
+    if (n.ring == null) continue;
+    const a = n.ang + spin * (n.k === "cli" ? -.6 : 1);
+    const wob = n.k === "loop" ? 0 : Math.sin(t * .5 + n.ang * 3) * 4; // ambient breathing
+    const tx = c.x + Math.cos(a) * (R * n.ring + wob), ty = c.y + Math.sin(a) * (R * n.ring + wob) * .78;
+    n.vx = (n.vx + (tx - n.x) * .035) * .82; n.vy = (n.vy + (ty - n.y) * .035) * .82;
+    n.x += n.vx * k; n.y += n.vy * k;
+    n.heat = Math.max(0, n.heat - .012 * k);
+  }
+}
+function bend(a, b, c) { // the control point of a call's curve: pushed away from the centre, so paths arc around it
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = mx - c.x, dy = my - c.y, d = Math.hypot(dx, dy) || 1;
+  const k = Math.min(60, Math.hypot(b.x - a.x, b.y - a.y) * .22);
+  return { x: mx + dx / d * k, y: my + dy / d * k };
+}
+function fire(name, strength = 1) {
+  const n = net.nodes.get(name); if (!n) return;
+  n.heat = Math.min(1.6, n.heat + strength);
+  rings.push({ x: n.x, y: n.y, r: n.r, life: 1, name });
+}
+function travel(from, to) {
+  if (!net.nodes.has(from) || !net.nodes.has(to) || from === to) return;
+  pulses.push({ from, to, t: 0, speed: .018 + Math.random() * .008 });
+}
+function draw(now) {
+  const dt = now - lastFrame; lastFrame = now;
+  step(dt);
+  g.clearRect(0, 0, W, H);
+  // ambient: decorative dust and a breathing glow (never drawn in cyan)
+  const c = centre(), br = .55 + Math.sin(now / 2600) * .12;
+  const glow = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, Math.max(W, H) * .42);
+  glow.addColorStop(0, `rgba(176,102,255,${.13 * br})`); glow.addColorStop(.5, "rgba(126,34,206,.035)"); glow.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  for (const p of dust) {
+    p.a += p.v * dt * 6; p.y -= p.v * dt; if (p.y < -.02) p.y = 1.02;
+    g.fillStyle = `rgba(176,102,255,${.16 + Math.sin(p.a) * .08})`;
+    g.beginPath(); g.arc(p.x * W + Math.sin(p.a) * 6, p.y * H, p.r, 0, 7); g.fill();
+  }
+  // orbit guides: ambient, decorative
+  { const R = radius();
+    [RINGS.nous, RINGS.other, RINGS.cli].forEach((k, i) => {
+      g.strokeStyle = `rgba(176,102,255,${[.12, .07, .05][i]})`; g.lineWidth = 1; g.setLineDash([2, 7]);
+      g.beginPath(); g.ellipse(c.x, c.y, R * k, R * k * .78, 0, 0, 7); g.stroke();
+    }); g.setLineDash([]); }
+  // edges: a curve from caller to callee, solid where calls ran, dashed where only declared
+  g.lineCap = "round";
+  for (const e of net.edges) {
+    const a = net.nodes.get(e.from), b = net.nodes.get(e.to); if (!a || !b) continue;
+    const hot = Math.max(a.heat, b.heat) * .6, w = e.runs ? Math.min(3.2, .8 + Math.log10(1 + e.runs) * .9) : .8;
+    const grad = g.createLinearGradient(a.x, a.y, b.x, b.y);
+    grad.addColorStop(0, `rgba(176,102,255,${(e.runs ? .5 : .18) + hot * .4})`);
+    grad.addColorStop(1, `rgba(34,211,238,${(e.runs ? .4 : .1) + hot * .5})`);
+    const q = bend(a, b, c);
+    g.strokeStyle = grad; g.lineWidth = w; g.setLineDash(e.runs ? [] : [3, 5]);
+    g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo(q.x, q.y, b.x, b.y); g.stroke();
+  }
+  g.setLineDash([]);
+  // pulses: a call, as an event said it happened
+  g.globalCompositeOperation = "lighter";
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    const p = pulses[i], a = net.nodes.get(p.from), b = net.nodes.get(p.to);
+    if (!a || !b) { pulses.splice(i, 1); continue; }
+    p.t += p.speed * dt / 16;
+    if (p.t >= 1) { pulses.splice(i, 1); fire(p.to, .5); continue; }
+    const q = bend(a, b, c), at = tt => { const u = 1 - tt; return { x: u * u * a.x + 2 * u * tt * q.x + tt * tt * b.x, y: u * u * a.y + 2 * u * tt * q.y + tt * tt * b.y }; };
+    const { x, y } = at(p.t);
+    for (let s = 0; s < 8; s++) {
+      const pt = at(Math.max(0, p.t - s * .022));
+      g.fillStyle = `rgba(34,211,238,${.55 - s * .065})`; g.beginPath(); g.arc(pt.x, pt.y, 3.4 - s * .35, 0, 7); g.fill();
+    }
+    const halo = g.createRadialGradient(x, y, 0, x, y, 16); halo.addColorStop(0, "rgba(103,232,249,.9)"); halo.addColorStop(1, "rgba(34,211,238,0)");
+    g.fillStyle = halo; g.beginPath(); g.arc(x, y, 16, 0, 7); g.fill();
+  }
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i], n = net.nodes.get(r.name); if (n) { r.x = n.x; r.y = n.y; }
+    r.life -= .016 * dt / 16; r.r += 1.1 * dt / 16;
+    if (r.life <= 0) { rings.splice(i, 1); continue; }
+    g.strokeStyle = `rgba(34,211,238,${r.life * .75})`; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(r.x, r.y, r.r, 0, 7); g.stroke();
+  }
+  // nodes
+  for (const n of net.nodes.values()) {
+    const born = Math.max(0, Math.min(1, (now - n.born) / 900)), r = (n.r || 6) * born * (1 + (n.name === "nous_voice" ? voiceLevel * .7 : 0));
+    if (r <= .1) continue;
+    const sel = net.sel === n.name || net.hover === n.name;
+    const col = n.k === "cap" ? [34, 211, 238] : n.k === "cli" ? [150, 150, 160] : [176, 102, 255];
+    const outer = r * (n.k === "cli" ? 2.4 : 3.4) + n.heat * 26;
+    const halo = g.createRadialGradient(n.x, n.y, 0, n.x, n.y, outer);
+    halo.addColorStop(0, `rgba(${col},${n.k === "cli" ? .2 : .42})`); halo.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = halo; g.beginPath(); g.arc(n.x, n.y, outer, 0, 7); g.fill();
+    if (n.heat > 0) {
+      const hh = g.createRadialGradient(n.x, n.y, 0, n.x, n.y, r * 2.4 + n.heat * 22);
+      hh.addColorStop(0, `rgba(103,232,249,${Math.min(1, n.heat) * .95})`); hh.addColorStop(1, "rgba(34,211,238,0)");
+      g.fillStyle = hh; g.beginPath(); g.arc(n.x, n.y, r * 2.4 + n.heat * 22, 0, 7); g.fill();
+    }
+    g.fillStyle = n.heat > .25 ? "#e6fbff" : n.k === "cli" ? "#3a3a42" : n.k === "cap" ? "#a5f3fc" : "#e9d8ff";
+    g.beginPath(); g.arc(n.x, n.y, r * .55, 0, 7); g.fill();
+    if (n.k === "loop") { // the loop: a slow orbit ring, its rotation is ambient
+      g.strokeStyle = `rgba(198,140,255,${.5 + n.heat * .3})`; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(n.x, n.y, r * 1.5, now / 1400, now / 1400 + 4.4); g.stroke();
+    }
+    if (sel) { g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 1.4; g.beginPath(); g.arc(n.x, n.y, r + 7, 0, 7); g.stroke(); }
+  }
+  g.globalCompositeOperation = "source-over";
+  g.textAlign = "center"; g.font = "500 10.5px 'JetBrains Mono', monospace";
+  for (const n of net.nodes.values()) {
+    if (n.k === "cli" && net.hover !== n.name && net.sel !== n.name) continue;
+    g.fillStyle = n.heat > .3 ? "#a5f3fc" : n.k === "cli" ? "#999" : "#cfcfd6";
+    g.fillText(n.name.replace(/^nous_/, ""), n.x, n.y + n.r + 18);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+function nodeAt(x, y) {
+  let best = null, bd = 1e9;
+  for (const n of net.nodes.values()) { const d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(14, n.r + 8) && d < bd) { best = n; bd = d; } }
+  return best;
+}
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(), n = nodeAt(e.clientX - r.left, e.clientY - r.top), tip = $("#tip");
+  net.hover = n ? n.name : null; cv.style.cursor = n ? "pointer" : "crosshair";
+  if (!n) { tip.classList.remove("show"); return; }
+  const runs = Object.entries(n.runs || {}).map(([s, c]) => `${s} ${fmt(c)}`).join(" · ") || "no runs yet";
+  const cls = (n.contract && n.contract.classifications || []).join(" · ");
+  tip.innerHTML = `<b>${esc(n.name)}</b><p>${esc((n.description || "").slice(0, 160))}</p><div class="k">${esc(cls || n.kind)} · v${esc(n.version ?? "–")}</div><div class="k">${esc(runs)}</div>`;
+  tip.style.left = Math.min(W - 310, e.clientX - r.left + 16) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px"; tip.classList.add("show");
+});
+cv.addEventListener("mouseleave", () => { net.hover = null; $("#tip").classList.remove("show"); });
+cv.addEventListener("click", e => {
+  const r = cv.getBoundingClientRect(), n = nodeAt(e.clientX - r.left, e.clientY - r.top);
+  if (!n) return; select(n.name, true);
+});
+function select(name, open) {
+  net.sel = name; renderCatalog();
+  if (open) { $$("nav.tabs button").find(b => b.dataset.tab === "explore").click(); const el = $(`[data-prog="${CSS.escape(name)}"]`); el && el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+}
+
+/* ---------- the stream: what the runtime says happened ---------- */
+const feed = $("#feed"); let feedEmpty = true, lastEvent = 0;
+function addFeed(ev) {
+  if (feedEmpty) { feed.innerHTML = ""; feedEmpty = false; }
+  const d = ev.data || {}, t = new Date(ev.at || Date.now());
+  const what = [ev.topic, d.phase, d.pathway, d.state, d.status, d.found && `found ${d.found.length}`, d.model, d.seconds && `${d.seconds}s audio`, d.ms && `${d.ms}ms`].filter(Boolean).join(" · ");
+  const row = document.createElement("div"); row.className = "ev";
+  row.innerHTML = `<time>${t.toLocaleTimeString("en-GB", { hour12: false })}</time><span class="p">${esc(ev.program.replace(/^nous_/, ""))}</span><span class="d">${esc(what)}</span>`;
+  feed.prepend(row); while (feed.children.length > 120) feed.lastChild.remove();
+}
+function onEvent(ev) {
+  lastEvent = Date.now(); addFeed(ev); fire(ev.program, .9);
+  const d = ev.data || {};
+  if (ev.program === "nous_interact" && d.phase === "answered") (d.programs || []).forEach(p => travel("nous_interact", p === "claude" ? "claude" : p));
+  if (ev.program === "nous_interact" && d.phase === "received") travel("nous_app", "nous_interact");
+  if (ev.program === "nous_loop" && d.phase === "outcome") (d.programs || []).forEach(p => travel("nous_loop", p));
+  if (ev.program === "nous_loop" && d.phase === "construct") travel("nous_loop", "nous_construct");
+  if (ev.program === "nous_construct" && d.state === "discovering") travel("nous_construct", "nous_discover");
+  if (ev.program === "nous_voice") travel("nous_app", "nous_voice");
+  if (ev.topic === "objective" || ev.topic === "requirement" || (ev.program === "nous_loop" && d.phase === "outcome")) refreshSoon();
+}
+const TOPICS = ["loop", "interaction", "discover", "evaluate", "voice", "construct", "requirement", "objective"];
+function connect() {
+  let es;
+  try { es = new EventSource("events"); } catch { return; }
+  const live = $("#live");
+  es.onopen = () => { live.classList.add("on"); $("#liveText").textContent = "live"; };
+  es.onerror = () => { live.classList.remove("on"); $("#liveText").textContent = "reconnecting"; };
+  const handle = m => { try { onEvent(JSON.parse(m.data)); } catch {} };
+  TOPICS.forEach(t => es.addEventListener(t, handle)); es.onmessage = handle;
+}
+connect();
+setInterval(() => { if ($("#live").classList.contains("on") && lastEvent) $("#liveText").textContent = `live · ${ago(new Date(lastEvent).toISOString())} ago`; }, 5000);
+
+/* ---------- observe: one read of everything the page draws ---------- */
+let state = null, soon = null;
+function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 1500); }
+async function refresh() {
+  try { state = await api("observe"); } catch (e) { return; }
+  if (state.network && state.network.nodes) setNetwork(state.network);
+  renderStats(); renderObserve(); renderCatalog(); renderObjectives(); renderEvolve();
+}
+function sumRuns(nodes, key) { return nodes.reduce((a, n) => a + Object.values(n[key] || {}).reduce((x, y) => x + y, 0), 0); }
+function renderStats() {
+  const nodes = (state.network && state.network.nodes) || [], edges = (state.network && state.network.edges) || [];
+  $("#sPrograms").textContent = fmt(nodes.filter(n => n.kind !== "cli").length);
+  $("#sRuns").textContent = fmt(sumRuns(nodes, "runs_recent"));
+  $("#sCalls").textContent = fmt(edges.filter(e => e.kind === "ran").reduce((a, e) => a + (e.runs || 0), 0));
+  const p = (state.evaluation && state.evaluation.pathways) || {};
+  $("#sComputed").textContent = fmt(((p.deterministic || {}).count || 0) + ((p.composed || {}).count || 0));
+  $("#sGenerated").textContent = fmt((p.generative || {}).count || 0);
+}
+function renderObserve() {
+  const p = (state.evaluation && state.evaluation.pathways) || {};
+  const rows = [["deterministic", "computed", "#22d3ee"], ["composed", "composed", "#67e8f9"], ["generative", "generated", "#b066ff"], ["none", "no answer", "#ff5d73"]];
+  const total = rows.reduce((a, [k]) => a + ((p[k] || {}).count || 0), 0) || 1;
+  $("#pathCards").innerHTML = rows.slice(0, 3).map(([k, label]) => { const v = p[k] || {}; return `<div class="card"><b>${fmt(v.count || 0)}</b><span>${label}</span><div class="note" style="font-size:11px;margin-top:4px">${fmt(v.passed || 0)} passed${k === "generative" ? ` · ${fmt(v.tokens || 0)} tok` : ""}</div></div>`; }).join("");
+  $("#pathBar").innerHTML = rows.map(([k, , c]) => `<i style="width:${100 * ((p[k] || {}).count || 0) / total}%;background:${c}"></i>`).join("");
+  const loop = state.loop || {}, t = loop.totals || {};
+  $("#loopRows").innerHTML = `<div class="row"><span>ticks</span><span>${fmt(t.ticks)}</span></div><div class="row"><span>objectives taken</span><span>${fmt(t.objectives)}</span></div><div class="row"><span>solved</span><span>${fmt(t.solved)}</span></div><div class="row"><span>needed generation</span><span>${fmt(t.generative)}</span></div>` +
+    (loop.ticks || []).slice(0, 6).map(k => `<div class="row"><span>${ago(k.at)} ago · ${esc(k.caller)}</span><span>${k.objectives ? `${k.objectives} obj · ${k.solved} solved` : k.built ? `built: ${esc(k.built)}` : "idle"} · ${fmt(k.ms)}ms</span></div>`).join("");
+  $("#runRows").innerHTML = (state.runs || []).slice(0, 18).map(r => `<div class="row"><span>${esc(r.program)}.${esc(r.function)}</span><span><span class="s-${esc(r.status)}">${esc(r.status)}</span> · ${esc(r.caller)} · ${ago(r.created_at)}</span></div>`).join("") || `<div class="empty">No runs yet.</div>`;
+}
+function renderCatalog() {
+  if (!state) return;
+  const q = $("#find").value.trim().toLowerCase();
+  const nodes = ((state.network && state.network.nodes) || []).slice().sort((a, b) => (kindOf(a) === "cli") - (kindOf(b) === "cli") || a.name.localeCompare(b.name));
+  $("#catalog").innerHTML = nodes.filter(n => !q || JSON.stringify([n.name, n.description, n.contract, n.functions]).toLowerCase().includes(q)).map(n => {
+    const k = kindOf(n), c = n.contract || {}, runs = Object.entries(n.runs || {}).map(([s, v]) => `${s} ${fmt(v)}`).join(" · ") || "none yet";
+    const fns = Object.entries(n.functions || {}).map(([f, v]) => `<div><b>${esc(f)}</b> ${esc(v.description || "")}</div>`).join("");
+    return `<div class="prog ${net.sel === n.name ? "sel" : ""}" data-prog="${esc(n.name)}"><div class="top"><span class="name ${k === "cap" ? "cap" : k === "cli" ? "" : "nous"}">${esc(n.name)}</span><span class="v">${esc(n.kind)} · v${esc(n.version ?? "–")}</span></div><p>${esc(n.description)}</p><div class="tags">${(c.classifications || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${c.side_effects ? `<span class="chip">effects: ${esc(c.side_effects)}</span>` : ""}<span class="chip">record ${Math.round((n.record || 0) * 100)}%</span></div><div class="more">${c.purpose ? `<div style="margin-bottom:8px"><b>purpose</b> ${esc(c.purpose)}</div>` : ""}${fns}${(c.consumes || []).length ? `<div style="margin-top:8px"><b>consumes</b> ${esc(c.consumes.join(", "))}</div>` : ""}${(c.produces || []).length ? `<div><b>produces</b> ${esc(c.produces.join(", "))}</div>` : ""}<div style="margin-top:8px"><b>runs</b> ${esc(runs)}</div></div></div>`;
+  }).join("") || `<div class="empty">Nothing matches.</div>`;
+  $$(".prog").forEach(el => el.addEventListener("click", () => { net.sel = net.sel === el.dataset.prog ? null : el.dataset.prog; renderCatalog(); }));
+}
+$("#find").addEventListener("input", renderCatalog);
+function chipPath(p) { const [cls, label] = PATH[p] || ["", p || "–"]; return `<span class="chip ${cls}">${label}</span>`; }
+function renderObjectives() {
+  const list = (state.objectives || []);
+  $("#objectives").innerHTML = list.map(o => { const p = o.props || {}; return `<div class="obj"><div class="t">${esc(o.title)}</div>${p.answer ? `<div class="a">${esc(p.answer)}</div>` : ""}<div class="meta"><span class="chip st-${esc(p.status)}">${esc(p.status)}</span>${p.pathway ? chipPath(p.pathway) : ""}${(p.programs || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${p.evaluation && p.evaluation.passed != null ? `<span class="chip ${p.evaluation.passed ? "ok" : "fail"}">${p.evaluation.passed ? "passed" : "failed"} checks</span>` : ""}<span class="chip">${ago(p.created_at)} ago</span></div></div>`; }).join("") || `<div class="empty">No challenges yet. Be the first.</div>`;
+}
+function renderEvolve() {
+  $("#constructions").innerHTML = (state.constructions || []).map(c => { const p = c.props || {}; return `<div class="obj"><div class="t">${esc(c.title)}</div><div class="meta"><span class="chip">${esc(p.state)}</span><span class="chip">v${esc(p.version)}</span><span class="chip">${esc(p.model)}</span><span class="chip">${ago(p.at)} ago</span></div></div>`; }).join("") || `<div class="empty">None yet. The first capability Nous builds for itself will appear here, after a human approves it.</div>`;
+  $("#requirements").innerHTML = (state.requirements || []).map(r => { const p = r.props || {}; return `<div class="obj"><div class="t">${esc(r.title)}</div><div class="meta"><span class="chip">${esc(p.state)}</span><span class="chip">asked ${fmt(p.asked)}×</span><span class="chip">${ago(p.last_at)} ago</span></div></div>`; }).join("") || `<div class="empty">No unresolved requirements.</div>`;
+}
+refresh(); setInterval(refresh, 45000);
+
+/* ---------- interact ---------- */
+const chat = $("#chat"), say = $("#say"), send = $("#send"), turns = [];
+say.addEventListener("input", () => { send.disabled = !say.value.trim(); say.style.height = "auto"; say.style.height = Math.min(120, say.scrollHeight) + "px"; });
+say.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#sayForm").requestSubmit(); } });
+$$(".suggest button").forEach(b => b.addEventListener("click", () => { say.value = b.textContent; send.disabled = false; $("#sayForm").requestSubmit(); }));
+function bubble(cls, html) {
+  $("#chatEmpty") && $("#chatEmpty").remove();
+  const el = document.createElement("div"); el.className = `msg ${cls}`; el.innerHTML = html; chat.append(el);
+  $("#chatScroll").scrollTop = 1e9; return el;
+}
+let busy = false;
+$("#sayForm").addEventListener("submit", async e => {
+  e.preventDefault(); const text = say.value.trim(); if (!text || busy) return;
+  busy = true; unlockAudio(); say.value = ""; send.disabled = true; say.style.height = "auto";
+  bubble("me", esc(text));
+  const el = bubble("nous", `<div class="who">Nous</div><div class="typing"><i></i><i></i><i></i></div>`);
+  fire("nous_app", .6);
+  try {
+    const r = await api("say", { text, history: turns.slice(-6) });
+    turns.push({ who: "visitor", text }, { who: "nous", text: r.reply });
+    const tok = r.inference && r.inference.tokens ? Object.values(r.inference.tokens).reduce((a, b) => a + b, 0) : 0;
+    const ev = r.evaluation || {};
+    const steps = (r.steps || []).map(s => `<div><b>${esc(s.step)}</b> ${esc(s.how || s.program || s.model || (s.found ? `found: ${s.found.join(", ") || "nothing"}` : "") || s.why || "")}</div>`).join("");
+    el.innerHTML = `<div class="who">Nous</div><div class="body">${esc(r.reply)}</div><div class="meta">${chipPath(r.pathway)}${(r.programs || []).filter((x, i, a) => a.indexOf(x) === i).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${tok ? `<span class="chip generated">${fmt(tok)} tokens</span>` : ""}<span class="chip">${fmt(r.ms)}ms</span>${ev.passed != null ? `<span class="chip ${ev.passed ? "ok" : "fail"}">${ev.passed ? "checks passed" : "checks failed"}</span>` : ""}<span class="chip"><button type="button" class="how">how?</button></span><span class="chip"><button type="button" class="replay">▶ hear</button></span></div><div class="steps">${steps}</div>`;
+    $(".how", el).addEventListener("click", () => $(".steps", el).classList.toggle("show"));
+    $(".replay", el).addEventListener("click", () => speak(r.reply, true));
+    $("#chatScroll").scrollTop = 1e9;
+    if (!muted) speak(r.reply);
+  } catch (err) {
+    el.innerHTML = `<div class="who">Nous</div><div class="body" style="color:var(--muted)">${esc(/E_RATE|429/.test(err.message) ? "Too many messages from here just now. Wait a minute and try again." : `That did not reach Nous: ${err.message}`)}</div>`;
+  } finally { busy = false; }
+});
+
+/* ---------- voice: Kokoro on the runtime, played through Web Audio ---------- */
+let actx = null, analyser = null, source = null, muted = false;
+const voiceCache = new Map();
+function unlockAudio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); analyser = actx.createAnalyser(); analyser.fftSize = 256; analyser.connect(actx.destination); } catch {} } if (actx && actx.state === "suspended") actx.resume(); }
+$("#mute").addEventListener("click", () => { muted = !muted; $("#muteIcon").textContent = muted ? "🔇" : "🔊"; $("#muteText").textContent = muted ? "voice off" : "voice on"; if (muted) stopAudio(); else unlockAudio(); });
+$("#stopAudio").addEventListener("click", stopAudio);
+function stopAudio() { try { source && source.stop(); } catch {} source = null; $("#stopAudio").hidden = true; }
+async function speak(text, force) {
+  if (muted && !force) return; unlockAudio(); if (!actx) return;
+  $("#voiceState").textContent = "voicing…";
+  try {
+    let buf = voiceCache.get(text);
+    if (!buf) {
+      const r = await api("speak", { text: text.slice(0, 600) });
+      const bin = atob(r.audio), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      buf = await actx.decodeAudioData(bytes.buffer);
+      voiceCache.set(text, buf); $("#voiceState").textContent = `kokoro · ${r.ms}ms for ${r.seconds}s`;
+    } else $("#voiceState").textContent = "kokoro · open source";
+    stopAudio();
+    source = actx.createBufferSource(); source.buffer = buf; source.connect(analyser); source.start();
+    $("#stopAudio").hidden = false; source.onended = () => { $("#stopAudio").hidden = true; };
+  } catch (e) { $("#voiceState").textContent = "voice unavailable · text only"; }
+}
+const bars = $$("#wave i"), freq = new Uint8Array(128);
+(function meter() {
+  if (analyser && source) {
+    analyser.getByteFrequencyData(freq); let s = 0; for (let i = 0; i < 64; i++) s += freq[i]; voiceLevel = voiceLevel * .7 + (s / 64 / 255) * .3;
+    bars.forEach((b, i) => b.style.height = (3 + (freq[4 + i * 6] / 255) * 12) + "px");
+    if (voiceLevel > .08) { const n = net.nodes.get("nous_voice"); n && (n.heat = Math.max(n.heat, voiceLevel * 1.2)); }
+  } else { voiceLevel *= .9; bars.forEach(b => b.style.height = "3px"); }
+  requestAnimationFrame(meter);
+})();
+
+/* microphone, where the browser allows it on this page */
+(function mic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+  let rec = null; const btn = $("#mic"); btn.hidden = false;
+  btn.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    try { rec = new SR(); } catch { btn.hidden = true; return; }
+    rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onresult = e => { say.value = [...e.results].map(r => r[0].transcript).join(" "); send.disabled = !say.value.trim(); if (e.results[e.results.length - 1].isFinal) $("#sayForm").requestSubmit(); };
+    rec.onerror = () => { btn.hidden = true; };
+    rec.onend = () => { rec = null; btn.classList.remove("rec"); };
+    try { rec.start(); btn.classList.add("rec"); } catch { btn.hidden = true; rec = null; }
+  });
+})();
+
+/* ---------- challenge ---------- */
+$("#chForm").addEventListener("submit", async e => {
+  e.preventDefault(); const text = $("#chText").value.trim(); if (text.length < 4) return;
+  const btn = $("#chSend"); btn.disabled = true; btn.textContent = "Taking it…";
+  try {
+    const exp = $("#chExp").value.trim();
+    await api("challenge", exp ? { text, expected: exp } : { text });
+    $("#chText").value = ""; $("#chExp").value = ""; btn.textContent = "Taken. Watch the loop.";
+    travel("nous_app", "nous_interact"); refreshSoon();
+  } catch (err) { btn.textContent = /E_RATE|429/.test(err.message) ? "Too many just now" : "Not taken: " + err.message.slice(0, 40); }
+  setTimeout(() => { btn.disabled = false; btn.textContent = "Submit challenge"; }, 4000);
+});
+</script>
+</body>
+</html>

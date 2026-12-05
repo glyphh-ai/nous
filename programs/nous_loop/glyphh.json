@@ -1,0 +1,40 @@
+{
+  "name": "nous_loop",
+  "description": "Nous's primary loop, itself a program of the network: takes open objectives, discovers and calls the capabilities that answer them, reasons with a model only when none does, evaluates and records each outcome, keeps the requirements it could not compute, and has them built; waits when there is nothing to do.",
+  "python": "3.13",
+  "databases": ["sqlite"],
+  "graph": "write",
+  "contract": {
+    "classifications": ["COMPOSE", "DECIDE"],
+    "purpose": "Run Nous: select and execute authorised computational pathways for open objectives, generative only when necessary, and turn what it could not compute into requirements for construction.",
+    "consumes": ["graph:nous_objective", "graph:program"],
+    "produces": ["graph:nous_objective", "sqlite:nous_loop"],
+    "side_effects": "internal",
+    "idempotent": false
+  },
+  "functions": {
+    "tick": {
+      "description": "One bounded pass over the open objectives, or one construction, or a wait",
+      "calls": [
+        "nous_discover.find",
+        "nous_interact.attempt",
+        "nous_evaluate.score",
+        "nous_construct.requirement",
+        "nous_construct.pending",
+        "nous_construct.build",
+        "nous_cap_1.solve", "nous_cap_2.solve", "nous_cap_3.solve", "nous_cap_4.solve",
+        "nous_cap_5.solve", "nous_cap_6.solve", "nous_cap_7.solve", "nous_cap_8.solve",
+        "nous_cap_9.solve", "nous_cap_10.solve", "nous_cap_11.solve", "nous_cap_12.solve",
+        "nous_cap_13.solve", "nous_cap_14.solve", "nous_cap_15.solve", "nous_cap_16.solve"
+      ],
+      "on": [{ "completed": "nous_interact.challenge" }],
+      "inputs": { "type": "object" }
+    },
+    "status": {
+      "description": "The loop's state and its last ticks",
+      "inputs": { "type": "object", "additionalProperties": false }
+    }
+  },
+  "schedules": [{ "function": "tick", "cron": "*/5 * * * *", "name": "heartbeat", "input": {} }],
+  "limits": { "seconds": 900, "memory_mb": 256 }
+}

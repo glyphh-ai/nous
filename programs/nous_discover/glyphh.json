@@ -1,0 +1,36 @@
+{
+  "name": "nous_discover",
+  "description": "Nous's capability discovery: finds the programs on this rrotor that answer a need, ranked by their words and their record of runs, and reads the network as it is (programs, the calls between them, how often each ran). Computation only, no model.",
+  "python": "3.13",
+  "graph": "read",
+  "history": "read",
+  "contract": {
+    "classifications": ["RESOLVE"],
+    "purpose": "Discover which computational capabilities exist for a need, and describe the network of programs as rrotor records it.",
+    "consumes": ["graph:program"],
+    "side_effects": "none",
+    "idempotent": true
+  },
+  "functions": {
+    "find": {
+      "description": "The programs that answer a need, best first: each one's functions, contract, kind and record of runs",
+      "writes": false,
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20 },
+          "prefix": { "type": "string", "maxLength": 40 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "network": {
+      "description": "The network as rrotor records it: every program node, the calls between them and each one's runs",
+      "writes": false,
+      "inputs": { "type": "object", "properties": { "since": { "type": "string" } }, "additionalProperties": false }
+    }
+  },
+  "limits": { "seconds": 30, "memory_mb": 128 }
+}

@@ -27,7 +27,7 @@ flowchart LR
 
 | Program | Pathway | What it is |
 |---|---|---|
-| `nous_loop` | compose, decide | The primary loop, a program of the network. Every five minutes and when a challenge is taken: open objectives → discover → call capabilities → generate only if none answers → evaluate → record → keep the requirement. Idle: one read, no inference. |
+| `nous_loop` | compose, decide | The primary loop, a program of the network. Every twenty minutes and when a challenge is taken: open objectives → discover → call capabilities → generate only if none answers → evaluate → record → keep the requirement. Idle: one read, no inference. |
 | `nous_interact` | reason, present | Conversation: arithmetic, the clock and the network's own state computed; discovery; Haiku only when nothing computes, inside a daily budget of calls. |
 | `nous_voice` | present | Kokoro TTS in Nous's own blended voice ([voice](voice.md)). |
 | `nous_discover` | resolve | Capabilities by the graph's search over rrotor's program nodes, re-ranked by their record of runs; the network as rrotor records it. |

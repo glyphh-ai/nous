@@ -22,7 +22,7 @@ from typing import Any
 from rrotor import Ctx, Result
 from rrotor.errors import CallError, GraphError, HistoryError
 
-FRESH = 20  # seconds a snapshot is served before it is read again
+FRESH = 120  # seconds a snapshot is served before it is read again (a read is four runs: the CPU is shared and small)
 LEASE = 120  # seconds one run may hold the read before another may take it over (a run that died holding it)
 
 

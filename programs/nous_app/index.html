@@ -342,7 +342,8 @@ const ago = iso => { if (!iso) return ""; const s = Math.max(0, (Date.now() - Da
 const PATH = { deterministic: ["computed", "COMPUTED"], composed: ["composed", "COMPOSED"], generative: ["generated", "GENERATED"], none: ["none", "NO ANSWER"] };
 
 async function api(fn, body = {}) {
-  const r = await fetch(`call/${fn}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // text/plain keeps the call a simple request: no preflight, which some mobile browsers refuse from a sandboxed page
+  const r = await fetch(`call/${fn}`, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) });
   let j = null; try { j = await r.json(); } catch {}
   if (!r.ok) { const e = j && (j.error || j); throw new Error((e && (e.message || e.code || (typeof e === "string" && e))) || `HTTP ${r.status}`); }
   if (j.status !== "done") throw new Error(j.prompt || (j.data && (j.data.reason || j.data.message)) || j.status);
@@ -586,6 +587,7 @@ function onEvent(ev) {
   if (ev.program === "nous_voice") travel("nous_app", "nous_voice");
   if (ev.topic === "objective" || ev.topic === "requirement" || (ev.program === "nous_loop" && d.phase === "outcome")) refreshSoon();
 }
+let polling = null;
 const TOPICS = ["loop", "interaction", "discover", "evaluate", "voice", "construct", "requirement", "objective"];
 function connect() {
   let es;
@@ -595,7 +597,7 @@ function connect() {
   es.onopen = () => { live.classList.add("on"); $("#liveText").textContent = "live"; clearTimeout(lost); lost = null; problem("events"); };
   es.onerror = () => {
     live.classList.remove("on"); $("#liveText").textContent = "reconnecting";
-    if (!lost) lost = setTimeout(() => problem("events", "The live feed from Nous is down, so the network isn't moving. Still trying to reconnect."), 15000);
+    if (!lost) lost = setTimeout(() => { problem("events", "The live feed from Nous is down, so what you see refreshes every 10 seconds instead. Still trying to reconnect."); polling = polling || setInterval(() => { if (!live.classList.contains("on")) refresh(); }, 10000); }, 15000);
   };
   const handle = m => { try { onEvent(JSON.parse(m.data)); } catch {} };
   TOPICS.forEach(t => es.addEventListener(t, handle)); es.onmessage = handle;
@@ -616,7 +618,11 @@ function problem(key, msg) {
 }
 async function refresh() {
   try { state = await api("observe"); problem("observe"); }
-  catch (e) { problem("observe", `Nous can't be read right now (${e.message}). Trying again shortly.`); setTimeout(refresh, 8000); return; }
+  catch (e) {
+    let probe = "";
+    try { const f = await fetch("glyphh-logo.png", { cache: "no-store" }); probe = `a plain file request answered ${f.status}`; } catch (p) { probe = `a plain file request failed too (${p.message})`; }
+    problem("observe", `Nous can't be read right now (${e.message}; ${probe}). Trying again shortly.`); setTimeout(refresh, 8000); return;
+  }
   const parts = { network: "its network", loop: "its loop", evaluation: "its evaluations" };
   for (const [k, label] of Object.entries(parts)) problem(k, state[k] && state[k].error ? `Couldn't read ${label} (${state[k].error}).` : null);
   if (state.network && state.network.nodes) setNetwork(state.network);

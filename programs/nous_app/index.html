@@ -379,6 +379,12 @@ function radius() {
   const mobile = innerWidth <= 860, panel = mobile ? 0 : Math.min(440, innerWidth * .38) + 40;
   return mobile ? Math.min(W * .47, H * .32) : Math.max(120, Math.min((W - panel) * .4, H * .37));
 }
+// a capability Nous built is named by what it does (its description's first words), not by its slot
+function labelOf(n) {
+  if (!n.name.startsWith("nous_cap_") || !n.description) return n.name.replace(/^nous_/, "");
+  const words = n.description.replace(/[.,;:].*$/, "").split(/\s+/).slice(0, 3).join(" ").toLowerCase();
+  return words.length > 26 ? words.slice(0, 25) + "…" : words;
+}
 function kindOf(n) {
   if (n.name === "nous_loop") return "loop";
   if (n.name.startsWith("nous_cap_")) return "cap";
@@ -536,7 +542,7 @@ function draw(now) {
   for (const n of net.nodes.values()) {
     if (n.k === "cli" && net.hover !== n.name && net.sel !== n.name) continue;
     g.fillStyle = n.heat > .3 ? "#a5f3fc" : n.k === "cli" ? "#999" : "#cfcfd6";
-    g.fillText(n.name.replace(/^nous_/, ""), n.x, n.y + n.r + 18);
+    g.fillText(labelOf(n), n.x, n.y + n.r + 18);
   }
   requestAnimationFrame(draw);
 }
@@ -656,7 +662,7 @@ function renderCatalog() {
   $("#catalog").innerHTML = nodes.filter(n => !q || JSON.stringify([n.name, n.description, n.contract, n.functions]).toLowerCase().includes(q)).map(n => {
     const k = kindOf(n), c = n.contract || {}, runs = Object.entries(n.runs || {}).map(([s, v]) => `${s} ${fmt(v)}`).join(" · ") || "none yet";
     const fns = Object.entries(n.functions || {}).map(([f, v]) => `<div><b>${esc(f)}</b> ${esc(v.description || "")}</div>`).join("");
-    return `<div class="prog ${net.sel === n.name ? "sel" : ""}" data-prog="${esc(n.name)}"><div class="top"><span class="name ${k === "cap" ? "cap" : k === "cli" ? "" : "nous"}">${esc(n.name)}</span><span class="v">${esc(n.kind)} · v${esc(n.version ?? "–")}</span></div><p>${esc(n.description)}</p><div class="tags">${(c.classifications || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${c.side_effects ? `<span class="chip">effects: ${esc(c.side_effects)}</span>` : ""}<span class="chip">record ${Math.round((n.record || 0) * 100)}%</span></div><div class="more">${c.purpose ? `<div style="margin-bottom:8px"><b>purpose</b> ${esc(c.purpose)}</div>` : ""}${fns}${(c.consumes || []).length ? `<div style="margin-top:8px"><b>consumes</b> ${esc(c.consumes.join(", "))}</div>` : ""}${(c.produces || []).length ? `<div><b>produces</b> ${esc(c.produces.join(", "))}</div>` : ""}<div style="margin-top:8px"><b>runs</b> ${esc(runs)}</div></div></div>`;
+    return `<div class="prog ${net.sel === n.name ? "sel" : ""}" data-prog="${esc(n.name)}"><div class="top"><span class="name ${k === "cap" ? "cap" : k === "cli" ? "" : "nous"}">${esc(k === "cap" && n.description ? `${labelOf(n)} · ${n.name}` : n.name)}</span><span class="v">${esc(n.kind)} · v${esc(n.version ?? "–")}</span></div><p>${esc(n.description)}</p><div class="tags">${(c.classifications || []).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${c.side_effects ? `<span class="chip">effects: ${esc(c.side_effects)}</span>` : ""}<span class="chip">record ${Math.round((n.record || 0) * 100)}%</span></div><div class="more">${c.purpose ? `<div style="margin-bottom:8px"><b>purpose</b> ${esc(c.purpose)}</div>` : ""}${fns}${(c.consumes || []).length ? `<div style="margin-top:8px"><b>consumes</b> ${esc(c.consumes.join(", "))}</div>` : ""}${(c.produces || []).length ? `<div><b>produces</b> ${esc(c.produces.join(", "))}</div>` : ""}<div style="margin-top:8px"><b>runs</b> ${esc(runs)}</div></div></div>`;
   }).join("") || `<div class="empty">Nothing matches.</div>`;
   $$(".prog").forEach(el => el.addEventListener("click", () => { net.sel = net.sel === el.dataset.prog ? null : el.dataset.prog; renderCatalog(); }));
 }

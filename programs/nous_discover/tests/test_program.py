@@ -26,5 +26,7 @@ def test_find_ranks_by_words_and_record(tmp_path: Path) -> None:
 
 
 def test_network_reads_every_program(tmp_path: Path) -> None:
-    got = harness(tmp_path).call("network", {})
+    g = graph_with({"nous_cap_1": "days between two dates", "nous_cap_2": "days of the week", "nous_voice": "speech"})
+    g.nodes[("program", "nous_cap_9")] = {"title": "nous_cap_9", "props": {}}  # a slot another program names, no program
+    got = Harness(discover, tmp_path, graph=g, history=FakeHistory(RUNS)).call("network", {})
     assert {n["name"] for n in got.data["nodes"]} == {"nous_cap_1", "nous_cap_2", "nous_voice"}

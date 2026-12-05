@@ -1,6 +1,6 @@
 """nous_loop: Nous's primary loop, a program within the network, not an orchestrator above it.
 
-    tick    one bounded pass, run by its schedule (every five minutes) and when a challenge is taken
+    tick    one bounded pass, run by its schedule (every twenty minutes) and when a challenge is taken
             (nous_interact.challenge completed), never by a browser:
             1. its state: what it did before (its database), which outlives restarts;
             2. the open objectives (`nous_objective` nodes), the oldest first, OBJECTIVES_A_TICK at most;

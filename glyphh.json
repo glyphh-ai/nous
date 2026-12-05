@@ -35,6 +35,6 @@
       "inputs": { "type": "object", "additionalProperties": false }
     }
   },
-  "schedules": [{ "function": "tick", "cron": "*/5 * * * *", "name": "heartbeat", "input": {} }],
+  "schedules": [{ "function": "tick", "cron": "*/20 * * * *", "name": "heartbeat", "input": {} }],
   "limits": { "seconds": 900, "memory_mb": 256 }
 }

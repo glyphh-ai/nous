@@ -1,0 +1,33 @@
+{
+  "name": "nous_voice",
+  "description": "Nous's voice: text to speech with Kokoro (open source, Apache-2.0 weights, ONNX on the CPU) in a voice of its own, a blend of two of Kokoro's. Returns the audio with the text it speaks.",
+  "python": "3.13",
+  "data": true,
+  "hosts": ["github.com", "release-assets.githubusercontent.com"],
+  "contract": {
+    "classifications": ["PRESENT"],
+    "purpose": "Turn text into spoken audio a page can play; the text always accompanies it.",
+    "produces": ["file:nous_voice/data/kokoro"],
+    "side_effects": "none",
+    "idempotent": true
+  },
+  "functions": {
+    "speak": {
+      "description": "The text read aloud: {audio (base64 WAV), mime, seconds, ms, voice, engine, text}",
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "voice": { "type": "string", "pattern": "^[a-z]{2}_[a-z]+$|^nous$" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "voices": {
+      "description": "The voices it can speak in",
+      "inputs": { "type": "object", "additionalProperties": false }
+    }
+  },
+  "limits": { "seconds": 300, "memory_mb": 900 }
+}

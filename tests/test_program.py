@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from conftest import load
 from rrotor.testing import FakeCli, FakeGraph, Harness
 
@@ -59,3 +60,64 @@ def test_challenge_opens_an_objective(tmp_path: Path) -> None:
     got = x.call("challenge", {"text": "How many days from 2024-02-10 to 2025-03-01?", "expected": "385"})
     node = x.graph.nodes[("nous_objective", got.data["objective"])]
     assert node["props"]["status"] == "open" and node["props"]["expected"] == "385"
+
+
+READ = "\n".join(
+    json.dumps(e)
+    for e in (
+        {"type": "system", "subtype": "init"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "A red square."}]}},
+        {"type": "result", "result": "A red square.", "usage": {"input_tokens": 1200, "output_tokens": 6}},
+    )
+)
+PNG = {"name": "red.png", "type": "image/png", "data": "iVBORw0KGgo="}
+
+
+def test_an_attached_image_goes_to_the_model_on_stdin_as_a_content_block(tmp_path: Path) -> None:
+    x = h(tmp_path, READ)
+    notes = {"name": "notes.txt", "type": "text/plain", "text": "the colour is red"}
+    got = x.call("respond", {"text": "What is 1337 * 42?", "attachments": [PNG, notes]})
+    assert got.data["pathway"] == "generative" and got.data["reply"] == "A red square."
+    assert got.data["inference"]["tokens"] == {"input": 1200, "output": 6}
+    ((_, args, stdin),) = x.cli_calls
+    assert args[:5] == ["-p", "--input-format", "stream-json", "--output-format", "stream-json"] and stdin
+    content = json.loads(stdin)["message"]["content"]
+    assert content[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+    assert "the colour is red" in content[-1]["text"]
+    assert content[-1]["text"].endswith("Visitor: What is 1337 * 42?\n\nNous:")
+
+
+def test_a_pdf_is_a_document_block(tmp_path: Path) -> None:
+    x = h(tmp_path, READ)
+    pdf = {"name": "a.pdf", "type": "application/pdf", "data": "JVBERi0="}
+    x.call("respond", {"text": "Summarise", "attachments": [pdf]})
+    assert json.loads(x.cli_calls[0][2] or "")["message"]["content"][0]["type"] == "document"
+
+
+def test_the_answer_is_the_last_message_when_the_result_was_cut_off(tmp_path: Path) -> None:
+    x = h(tmp_path, READ.rsplit("\n", 1)[0] + '\n{"type": "res')
+    got = x.call("respond", {"text": "What is it?", "attachments": [PNG]})
+    assert got.data["reply"] == "A red square." and got.data["pathway"] == "generative"
+
+
+def test_a_file_it_cannot_read_is_said_and_no_model_runs(tmp_path: Path) -> None:
+    x = h(tmp_path, READ)
+    zipped = {"name": "a.zip", "type": "application/zip", "data": "UEs="}
+    got = x.call("respond", {"text": "Open this", "attachments": [zipped]})
+    assert got.data["pathway"] == "none" and "a.zip" in got.data["reply"] and x.cli_calls == []
+
+
+def test_attachments_too_large_together_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(interact, "ATTACHED_MAX", 10)
+    x = h(tmp_path, READ)
+    got = x.call("respond", {"text": "What is it?", "attachments": [PNG]})
+    assert got.data["pathway"] == "none" and "too large" in got.data["reply"] and x.cli_calls == []
+
+
+def test_a_model_that_fails_on_an_attachment_is_said(tmp_path: Path) -> None:
+    failed = json.dumps({"type": "result", "is_error": True, "result": "image too big"})
+    for i, out in enumerate((failed, "not json at all")):
+        (tmp_path / str(i)).mkdir()
+        x = h(tmp_path / str(i), out)
+        got = x.call("respond", {"text": "What is it?", "attachments": [PNG]})
+        assert got.data["pathway"] == "none" and any(s["step"] == "failed" for s in got.data["steps"])

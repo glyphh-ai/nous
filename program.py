@@ -1,11 +1,13 @@
 """nous_interact: what a visitor says, answered by the cheapest pathway that can.
 
-    respond    {text, history?}  1. computation: the network's own state (what Nous is, what it can do, what ran),
-               arithmetic, the time; 2. discovery (nous_discover.find) names the capabilities that touch the words;
-               3. only then the generative pathway: Claude Haiku through the built-in `claude` CLI, on rrotor's key at
-               the egress proxy (metered there), given the instruction and the network's actual state, inside a daily
-               budget of calls this program keeps. Every reply is checked by nous_evaluate. What the visitor said is
-               kept in this program's own database for 30 days (never the graph, never public), then dropped.
+    respond    {text, history?, attachments?}  1. computation: the network's own state (what Nous is, what it can do,
+               what ran), arithmetic, the time; 2. discovery (nous_discover.find) names the capabilities that touch the
+               words; 3. only then the generative pathway: Claude Haiku through the built-in `claude` CLI, on rrotor's
+               key at the egress proxy (metered there), given the instruction and the network's actual state, inside a
+               daily budget of calls this program keeps. Every reply is checked by nous_evaluate. What the visitor said
+               is kept in this program's own database for 30 days (never the graph, never public), then dropped. What
+               they attached (images, PDFs, text files) only the model can read, so it answers: the files go to it on
+               stdin as content blocks and are never kept.
     challenge  {text, expected?}  a problem taken as an objective: a `nous_objective` node, open, for nous_loop (which
                runs when this completes).
     attempt    {objective, tried?}  the generative pathway for an objective no capability answered: an attempt, and
@@ -40,6 +42,8 @@ CAN = re.compile(r"\bwhat (can|do) you (do|know)\b|\b(your|what) (capabilities|p
 COUNT = re.compile(r"\bhow many\b.*\b(programs?|runs?|calls?|capabilit\w*|executions?)\b", re.I)
 TIME = re.compile(r"\bwhat(?:'s| is)? (?:the )?(time|date|day)\b|\bwhat day is it\b", re.I)
 MATH = re.compile(r"^\s*(?:what(?:'s| is)\s+|calculate\s+|compute\s+)?([-+*/().\d\s^%x×÷]+)\??\s*$", re.I)
+IMAGES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+ATTACHED_MAX = 900_000  # characters of base64 and text over all attachments: the CLI's stdin holds 1 MB
 UNSAFE = re.compile(r"\b(api[_ ]?key|secret|password|token|credential)s?\b", re.I)
 
 OPS: dict[type, Any] = {
@@ -187,6 +191,16 @@ def _deterministic(text: str, ctx: Ctx, steps: list[dict[str, Any]]) -> tuple[st
     )
 
 
+def _usage(out: dict[str, Any]) -> dict[str, int]:
+    usage = out.get("usage") or {}
+    return {
+        "input": int(usage.get("input_tokens") or 0)
+        + int(usage.get("cache_read_input_tokens") or 0)
+        + int(usage.get("cache_creation_input_tokens") or 0),
+        "output": int(usage.get("output_tokens") or 0),
+    }
+
+
 def _haiku(ctx: Ctx, prompt: str) -> tuple[str, dict[str, int]]:
     got = ctx.cli("claude", ["-p", prompt, "--model", MODEL, "--output-format", "json", "--max-turns", "1"])
     if not got.ok:
@@ -197,17 +211,57 @@ def _haiku(ctx: Ctx, prompt: str) -> tuple[str, dict[str, int]]:
         return got.stdout.strip()[:2000], {}
     if out.get("is_error"):
         raise RuntimeError(str(out.get("result") or "the model answered with an error")[:400])
-    usage = out.get("usage") or {}
-    tokens = {
-        "input": int(usage.get("input_tokens") or 0)
-        + int(usage.get("cache_read_input_tokens") or 0)
-        + int(usage.get("cache_creation_input_tokens") or 0),
-        "output": int(usage.get("output_tokens") or 0),
-    }
-    return str(out.get("result") or "").strip(), tokens
+    return str(out.get("result") or "").strip(), _usage(out)
 
 
-def _prompt(facts: dict[str, Any], found: list[dict[str, Any]], history: list[dict[str, Any]], text: str) -> str:
+def _blocks(attachments: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+    """What the visitor attached, as the model reads it: images and PDFs as content blocks, text files inlined."""
+    if sum(len(a.get("data") or "") + len(a.get("text") or "") for a in attachments) > ATTACHED_MAX:
+        raise ValueError("Those attachments are too large together: keep them under about 650 KB.")
+    blocks: list[dict[str, Any]] = []
+    inlined: list[str] = []
+    for a in attachments:
+        kind, name = str(a.get("type") or ""), str(a.get("name") or "file")
+        if a.get("text") is not None:
+            inlined.append(f"--- {name} ---\n{a['text']}")
+        elif kind in IMAGES and a.get("data"):
+            blocks.append({"type": "image", "source": {"type": "base64", "media_type": kind, "data": a["data"]}})
+        elif kind == "application/pdf" and a.get("data"):
+            blocks.append({"type": "document", "source": {"type": "base64", "media_type": kind, "data": a["data"]}})
+        else:
+            raise ValueError(f"I read images, PDFs and text files, and {name} is none of those.")
+    return blocks, "\n\n".join(inlined)
+
+
+def _haiku_reads(ctx: Ctx, prompt: str, blocks: list[dict[str, Any]]) -> tuple[str, dict[str, int]]:
+    """The model given what was attached: one user message on stdin (stream-json); its answer is the `result` event,
+    or the text of its last message when only the head of a long output came back (64 KB)."""
+    message = {"type": "user", "message": {"role": "user", "content": [*blocks, {"type": "text", "text": prompt}]}}
+    args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    got = ctx.cli("claude", [*args, "--model", MODEL, "--max-turns", "1"], stdin=json.dumps(message))
+    if not got.ok:
+        raise RuntimeError((got.stderr or got.stdout or "the model did not answer")[-400:])
+    said = ""
+    for line in got.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") == "result":
+            if event.get("is_error"):
+                raise RuntimeError(str(event.get("result") or "the model answered with an error")[:400])
+            return str(event.get("result") or said).strip(), _usage(event)
+        if event.get("type") == "assistant":
+            content = (event.get("message") or {}).get("content") or []
+            said = "".join(c.get("text", "") for c in content if c.get("type") == "text") or said
+    if said:
+        return said.strip(), {}
+    raise RuntimeError("the model's answer did not come back")
+
+
+def _prompt(
+    facts: dict[str, Any], found: list[dict[str, Any]], history: list[dict[str, Any]], text: str, attached: str = ""
+) -> str:
     state = {
         "programs": facts["programs"],
         "runs_total": facts["runs"],
@@ -220,20 +274,51 @@ def _prompt(facts: dict[str, Any], found: list[dict[str, Any]], history: list[di
         "note": "None of the discovered capabilities answered this message directly, which is why you were invoked.",
     }
     said = "\n".join(f"{t.get('who', 'visitor')}: {str(t.get('text', ''))[:600]}" for t in history[-6:])
+    if attached:  # text files the visitor attached, read whole: with them the prompt goes on stdin, not as an argument
+        head = (
+            f"{INSTRUCTION}\n\nThe network's actual state (JSON):\n{json.dumps(state)[:4000]}\n\n"
+            f"Conversation so far:\n{said or '(none)'}\n\n"
+        )[:7000]
+        return f"{head}The visitor attached these files:\n{attached}\n\nVisitor: {text}\n\nNous:"
     return (
         f"{INSTRUCTION}\n\nThe network's actual state (JSON):\n{json.dumps(state)[:4000]}\n\n"
         f"Conversation so far:\n{said or '(none)'}\n\nVisitor: {text}\n\nNous:"
     )[:7800]
 
 
+def _read_attached(
+    ctx: Ctx, text: str, history: list[dict[str, Any]], attachments: list[dict[str, Any]], steps: list[dict[str, Any]]
+) -> tuple[str, str, dict[str, int]]:
+    """What the visitor attached only the model can read: the generative pathway, inside the same daily budget.
+    Its reply, its pathway and the tokens it took."""
+    try:
+        blocks, inlined = _blocks(attachments)
+    except ValueError as err:
+        steps.append({"step": "attachments", "why": str(err)})
+        return str(err), "none", {}
+    steps.append({"step": "attachments", "how": f"{len(attachments)} read by the model, never kept"})
+    if not _spend(ctx):
+        steps.append({"step": "budget", "how": f"{DAILY_CALLS} generative calls a day"})
+        return "Today's budget for generative answers is spent, so I cannot read what you attached until tomorrow.", "none", {}
+    ctx.emit("interaction", phase="inference", model=MODEL)
+    steps.append({"step": "infer", "model": MODEL})
+    try:
+        reply, tokens = _haiku_reads(ctx, _prompt(_facts(_network(ctx)), [], history, text, inlined), blocks)
+    except Exception as err:  # noqa: BLE001 - any failure of the model is said, never hidden
+        steps.append({"step": "failed", "why": str(err)[:300]})
+        return "My generative pathway did not answer just now, so I have no answer I can stand behind.", "none", {}
+    return reply, "generative", tokens
+
+
 def respond(ctx: Ctx, inputs: dict[str, Any]) -> Result:
     started = time.monotonic()
     text = re.sub(r"\s+", " ", inputs["text"]).strip()
     history = inputs.get("history") or []
+    attachments = inputs.get("attachments") or []
     visitor = hashlib.sha256(json.dumps(history[:1]).encode()).hexdigest()[:12]  # a conversation, not a person
     _db(ctx)
-    steps: list[dict[str, Any]] = [{"step": "received", "chars": len(text)}]
-    ctx.emit("interaction", phase="received", chars=len(text))
+    steps: list[dict[str, Any]] = [{"step": "received", "chars": len(text), "attached": len(attachments)}]
+    ctx.emit("interaction", phase="received", chars=len(text), attached=len(attachments))
     tokens: dict[str, int] = {}
     programs: list[str] = []
     pathway = "deterministic"
@@ -242,9 +327,12 @@ def respond(ctx: Ctx, inputs: dict[str, Any]) -> Result:
         reply = "I don't discuss credentials or administration here. Ask me about the network, or give me a problem."
         steps.append({"step": "guard", "how": "a pattern, not a model"})
     else:
-        got = _deterministic(text, ctx, steps)
+        got = None if attachments else _deterministic(text, ctx, steps)
         if got:
             reply, programs = got
+        elif attachments:
+            reply, pathway, tokens = _read_attached(ctx, text, history, attachments, steps)
+            programs += ["claude"] if pathway == "generative" else []
         else:
             try:
                 found = ctx.call("nous_discover", "find", {"text": text, "limit": 5}).get("found", [])

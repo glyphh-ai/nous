@@ -607,6 +607,8 @@ setInterval(() => { if ($("#live").classList.contains("on") && lastEvent) $("#li
 let state = null, soon = null;
 function refreshSoon() { clearTimeout(soon); soon = setTimeout(refresh, 1500); }
 const problems = {};
+// a request the browser itself refused (its security policy), said with what it refused and why
+addEventListener("securitypolicyviolation", e => problem(`csp:${e.violatedDirective}`, `This browser blocked ${e.blockedURI || "a request"} (${e.effectiveDirective || e.violatedDirective}; page origin ${location.origin}).`));
 function problem(key, msg) {
   if (msg) problems[key] = msg; else delete problems[key];
   const list = Object.values(problems), box = $("#alert");

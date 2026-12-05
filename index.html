@@ -642,9 +642,11 @@ setInterval(() => { if ($("#live").classList.contains("on") && lastEvent) $("#li
 /* ---------- observe: one read of everything the page draws ---------- */
 // One read at a time, from one timer, for everything that wants one (the clock, an event, the tab coming back, a
 // failure): never two at once, never a second timer. Every visitor shares one snapshot on the server (nous_app
-// observe), so a read is cheap; a failing one backs off, doubling up to five minutes, and a hidden tab reads nothing.
+// observe), so a read is cheap; a failing one backs off, doubling up to ten minutes, and a hidden tab reads nothing.
 let state = null, timer = null, reading = false, again = false, failures = 0, lastRead = 0;
-const EVERY_LIVE = 60000, EVERY_POLL = 20000, GAP = 10000, MAX_BACKOFF = 300000;
+// every read is a run (a process) on a machine whose shared CPU is a sixteenth of a core: read rarely, the live feed
+// draws what happens in between
+const EVERY_LIVE = 180000, EVERY_POLL = 120000, GAP = 60000, MAX_BACKOFF = 600000;
 const jitter = ms => Math.round(ms * (0.85 + Math.random() * 0.3));
 function schedule(ms) { clearTimeout(timer); timer = setTimeout(refresh, Math.max(0, ms)); }
 function nextRead() { return $("#live").classList.contains("on") ? EVERY_LIVE : EVERY_POLL; }

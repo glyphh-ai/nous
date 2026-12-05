@@ -122,7 +122,7 @@ def pending(ctx: Ctx, inputs: dict[str, Any]) -> Result:
 
 
 def _free_slot(ctx: Ctx) -> str | None:
-    taken = {str(n.get("key")) for n in ctx.graph.nodes("program", limit=500)}
+    taken = {str(n.get("key")) for n in ctx.graph.nodes("program", limit=200)}
     taken |= {r[0] for r in ctx.db.execute("select slot from builds where state in ('proposed', 'active')")}
     return next((s for s in SLOTS if s not in taken), None)
 

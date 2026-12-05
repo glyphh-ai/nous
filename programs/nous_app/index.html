@@ -133,6 +133,25 @@ nav.tabs button[aria-selected=true]::after{content:"";position:absolute;left:10p
 .icon.send:hover{filter:brightness(1.15)}
 .icon.send:disabled{opacity:.4;cursor:default;filter:none}
 .icon.on{color:var(--cyan-light);border-color:#22d3ee66;background:#22d3ee12}
+.icon.send.stop{background:#1a1522;border:1px solid #b066ff88;box-shadow:none;color:var(--accent-light)}
+.attached{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.attached:empty{display:none}
+.att{position:relative;display:flex;align-items:center;gap:8px;max-width:220px;padding:5px 26px 5px 5px;border-radius:12px;border:1px solid var(--border);background:#0e0d11;font-size:12px;color:var(--muted)}
+.att img,.att .doc{flex:none;width:34px;height:34px;border-radius:8px;object-fit:cover;background:#1a1522;display:grid;place-items:center;font:600 9px var(--mono);color:var(--accent-light)}
+.att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att button{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:20px;height:20px;border-radius:50%;border:0;background:#26202f;color:var(--muted);cursor:pointer;font-size:13px;line-height:20px}
+.att button:hover{color:var(--text)}
+.composer.drop .box{border-color:var(--accent);box-shadow:0 0 0 4px #b066ff33}
+.notice{font-size:12px;color:#ff9aa8;margin:0 0 6px}
+.notice:empty{display:none}
+.msg.me .files{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.msg.me .files img{max-width:160px;max-height:120px;border-radius:10px;display:block}
+.msg.me .files .file{padding:4px 8px;border-radius:8px;background:#0e0d11;border:1px solid var(--border);font:500 11px var(--mono);color:var(--muted)}
+.msg.me .said{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .copy{background:none;border:0;color:var(--dim);cursor:pointer;font:500 10px var(--mono);letter-spacing:.06em;padding:4px 0 0}
+.msg .copy:hover{color:var(--text)}
+.msg.me .copy{display:block;margin-left:auto}
+.stopped{color:var(--muted);font-style:italic}
 .icon.rec{color:#fff;background:var(--bad);border-color:var(--bad)}
 .controls{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font:400 10.5px var(--mono);letter-spacing:.06em;color:var(--dim)}
 .controls button{background:none;border:0;color:var(--muted);cursor:pointer;font:inherit;display:inline-flex;align-items:center;gap:6px}
@@ -268,8 +287,12 @@ nav.tabs button[aria-selected=true]::after{content:"";position:absolute;left:10p
         </div>
       </div>
     </div>
-    <div class="composer">
+    <div class="composer" id="composer">
+      <div class="notice" id="notice" role="status"></div>
+      <div class="attached" id="attached"></div>
       <form class="box" id="sayForm">
+        <input type="file" id="files" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,image/heic,application/pdf,text/*,.md,.csv,.json,.txt,.py,.js,.ts,.html,.css,.yaml,.yml,.xml,.log">
+        <button type="button" class="icon" id="attach" title="Attach images or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
         <label class="sr" for="say">Say something to Nous</label>
         <textarea id="say" rows="1" maxlength="600" placeholder="Say something to Nous…" autocomplete="off"></textarea>
         <button type="button" class="icon" id="mic" title="Speak" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -341,13 +364,15 @@ const fmt = n => (n ?? 0).toLocaleString("en-US");
 const ago = iso => { if (!iso) return ""; const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000); return s < 60 ? `${s|0}s` : s < 3600 ? `${(s/60)|0}m` : s < 86400 ? `${(s/3600)|0}h` : `${(s/86400)|0}d`; };
 const PATH = { deterministic: ["computed", "COMPUTED"], composed: ["composed", "COMPOSED"], generative: ["generated", "GENERATED"], none: ["none", "NO ANSWER"] };
 
-async function api(fn, body = {}, seconds = 90) {
+async function api(fn, body = {}, seconds = 90, cancel = null) {
   // text/plain keeps the call a simple request: no preflight, which some mobile browsers refuse from a sandboxed page
   const stop = new AbortController(), limit = setTimeout(() => stop.abort(), seconds * 1000);
+  const cancelled = () => stop.abort();
+  cancel && cancel.addEventListener("abort", cancelled);
   let r;
   try { r = await fetch(`call/${fn}`, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body), signal: stop.signal }); }
-  catch (e) { throw new Error(stop.signal.aborted ? `no answer in ${seconds}s` : e.message); }
-  finally { clearTimeout(limit); }
+  catch (e) { if (cancel && cancel.aborted) { const c = new Error("stopped"); c.stopped = true; throw c; } throw new Error(stop.signal.aborted ? `no answer in ${seconds}s` : e.message); }
+  finally { clearTimeout(limit); cancel && cancel.removeEventListener("abort", cancelled); }
   let j = null; try { j = await r.json(); } catch {}
   if (!r.ok) { const e = j && (j.error || j); throw new Error((e && (e.message || e.code || (typeof e === "string" && e))) || `HTTP ${r.status}`); }
   if (j.status !== "done") throw new Error(j.prompt || (j.data && (j.data.reason || j.data.message)) || j.status);
@@ -707,46 +732,154 @@ refresh();
 
 /* ---------- interact ---------- */
 const chat = $("#chat"), say = $("#say"), send = $("#send"), turns = [];
-say.addEventListener("input", () => { send.disabled = !say.value.trim(); say.style.height = "auto"; say.style.height = Math.min(120, say.scrollHeight) + "px"; });
-say.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#sayForm").requestSubmit(); } });
-$$(".suggest button").forEach(b => b.addEventListener("click", () => { say.value = b.textContent; send.disabled = false; $("#sayForm").requestSubmit(); }));
+const SEND_ICON = send.innerHTML, STOP_ICON = `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>`;
+let current = null;  // the reply being waited on: {stop, el}; a new message or Stop interrupts it
+let pending = [];    // what the visitor attached and has not sent yet: {name, type, data | text, src?}
+function ready() {
+  const has = !!(say.value.trim() || pending.length), stopping = !!current && !has;
+  send.disabled = !has && !current;
+  send.classList.toggle("stop", stopping); send.innerHTML = stopping ? STOP_ICON : SEND_ICON;
+  send.title = stopping ? "Stop" : current ? "Send (stops the reply on its way)" : "Send";
+}
+say.addEventListener("input", () => { ready(); say.style.height = "auto"; say.style.height = Math.min(120, say.scrollHeight) + "px"; });
+say.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#sayForm").requestSubmit(); }
+  if (e.key === "Escape") { interrupt(); hush(); }
+});
+$$(".suggest button").forEach(b => b.addEventListener("click", () => { say.value = b.textContent; ready(); $("#sayForm").requestSubmit(); }));
 function bubble(cls, html) {
   $("#chatEmpty") && $("#chatEmpty").remove();
   const el = document.createElement("div"); el.className = `msg ${cls}`; el.innerHTML = html; chat.append(el);
   $("#chatScroll").scrollTop = 1e9; return el;
 }
-let busy = false;
-$("#sayForm").addEventListener("submit", async e => {
-  e.preventDefault(); const text = say.value.trim(); if (!text || busy) return;
-  busy = true; unlockAudio(); say.value = ""; send.disabled = true; say.style.height = "auto";
-  bubble("me", esc(text));
-  const el = bubble("nous", `<div class="who">Nous</div><div class="typing"><i></i><i></i><i></i></div>`);
-  fire("nous_app", .6);
+
+/* copy: a message's words to the clipboard (a sandboxed page may refuse the Clipboard API: then the old way) */
+async function copyText(text, btn) {
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch {}
+  if (!done) {
+    const t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;opacity:0";
+    document.body.append(t); t.select(); try { done = document.execCommand("copy"); } catch {} t.remove();
+  }
+  const was = btn.textContent; btn.textContent = done ? "copied" : "copy failed"; setTimeout(() => { btn.textContent = was; }, 1400);
+}
+
+/* attachments: picked, pasted or dropped; images made at most 1568 px a side (what the model reads at best) as JPEG */
+const BUDGET = 880000, TEXT_MAX = 200000, PDF_MAX = 600000, MAX_FILES = 4;
+const TEXTY = /\.(txt|md|csv|tsv|json|ya?ml|xml|html?|css|js|ts|py|log|ini|toml|sql|sh)$/i;
+function notice(text) { $("#notice").textContent = text || ""; text && setTimeout(() => { if ($("#notice").textContent === text) $("#notice").textContent = ""; }, 6000); }
+function readAs(file, how) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error || new Error("unreadable")); r[how](file); }); }
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
   try {
-    const r = await api("say", { text, history: turns.slice(-6) });
-    turns.push({ who: "visitor", text }, { who: "nous", text: r.reply });
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("this browser cannot open that image")); i.src = url; });
+    const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    let src = "";
+    for (const q of [.85, .7, .55, .4]) { src = c.toDataURL("image/jpeg", q); if (src.length < 500000) break; }
+    return { type: "image/jpeg", data: src.split(",")[1], src };
+  } finally { URL.revokeObjectURL(url); }
+}
+const weight = list => list.reduce((n, a) => n + (a.data || a.text || "").length, 0);
+async function attach(files) {
+  for (const file of [...files]) {
+    if (pending.length >= MAX_FILES) { notice(`Up to ${MAX_FILES} files a message.`); break; }
+    const name = file.name || (file.type.startsWith("image/") ? "pasted image" : "pasted file");
+    let got;
+    try {
+      if (file.type.startsWith("image/")) got = await shrink(file);
+      else if (file.type === "application/pdf") {
+        const data = String(await readAs(file, "readAsDataURL")).split(",")[1] || "";
+        if (data.length > PDF_MAX) { notice(`${name} is too large: PDFs up to about 450 KB.`); continue; }
+        got = { type: "application/pdf", data };
+      } else if (file.type.startsWith("text/") || /json|xml|yaml|javascript/.test(file.type) || TEXTY.test(name)) {
+        const text = String(await readAs(file, "readAsText"));
+        got = { type: file.type || "text/plain", text: text.length > TEXT_MAX ? text.slice(0, TEXT_MAX) + "\n[cut here: the rest was too long]" : text };
+      } else { notice(`${name}: Nous reads images, PDFs and text files.`); continue; }
+    } catch (err) { notice(`${name}: ${err.message}`); continue; }
+    const one = { name: name.slice(0, 200), ...got };
+    if (weight([...pending, one]) > BUDGET) { notice(`${name} does not fit: about 650 KB a message, all files together.`); continue; }
+    pending.push(one);
+  }
+  drawAttached(); ready();
+}
+function drawAttached() {
+  const box = $("#attached"); box.innerHTML = "";
+  pending.forEach((a, i) => {
+    const el = document.createElement("div"); el.className = "att";
+    el.innerHTML = `${a.src ? `<img alt="" src="${a.src}">` : `<div class="doc">${esc((a.name.split(".").pop() || "file").slice(0, 4).toUpperCase())}</div>`}<span>${esc(a.name)}</span><button type="button" title="Remove" aria-label="Remove ${esc(a.name)}">×</button>`;
+    $("button", el).addEventListener("click", () => { pending.splice(i, 1); drawAttached(); ready(); });
+    box.append(el);
+  });
+}
+$("#attach").addEventListener("click", () => $("#files").click());
+$("#files").addEventListener("change", e => { attach(e.target.files); e.target.value = ""; });
+document.addEventListener("paste", e => {
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+  if (!files.length || !$('.view[data-view="interact"]').classList.contains("on")) return;
+  e.preventDefault(); attach(files);
+});
+const composer = $("#composer"), dropZone = $('.view[data-view="interact"]');
+dropZone.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); composer.classList.add("drop"); } });
+dropZone.addEventListener("dragleave", e => { if (!dropZone.contains(e.relatedTarget)) composer.classList.remove("drop"); });
+dropZone.addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); composer.classList.remove("drop"); attach(e.dataTransfer.files); });
+
+/* interrupting: Stop, Escape, or a new message ends the reply on its way (Nous's run finishes unseen) and its voice */
+function interrupt() {
+  if (!current) return;
+  const { stop, el } = current; current = null; stop.abort();
+  el.innerHTML = `<div class="who">Nous</div><div class="body stopped">Stopped.</div>`;
+  ready();
+}
+$("#sayForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const files = pending, text = say.value.trim() || (files.length ? "What is this?" : "");
+  if (!text) { interrupt(); hush(); return; }  // Stop
+  interrupt(); hush(); unlockAudio();
+  pending = []; drawAttached(); say.value = ""; say.style.height = "auto";
+  const shown = files.map(a => a.src ? `<img alt="${esc(a.name)}" src="${a.src}">` : `<span class="file">${esc(a.name)}</span>`).join("");
+  const me = bubble("me", `${shown ? `<div class="files">${shown}</div>` : ""}<div class="said">${esc(text)}</div><button type="button" class="copy">copy</button>`);
+  $(".copy", me).addEventListener("click", ev => copyText(text, ev.target));
+  const el = bubble("nous", `<div class="who">Nous</div><div class="typing"><i></i><i></i><i></i></div>`);
+  const mine = { stop: new AbortController(), el }; current = mine; ready();
+  fire("nous_app", .6);
+  const said = (files.length ? `${text} [attached: ${files.map(a => a.name).join(", ")}]` : text).slice(0, 1200);
+  try {
+    const body = { text: text.slice(0, 600), history: turns.slice(-6) };
+    if (files.length) body.attachments = files.map(({ name, type, data, text }) => (text != null ? { name, type, text } : { name, type, data }));
+    const r = await api("say", body, files.length ? 150 : 90, mine.stop.signal);
+    if (current !== mine) return;  // interrupted while it answered
+    current = null; ready();
+    turns.push({ who: "visitor", text: said }, { who: "nous", text: r.reply.slice(0, 1200) });
     const tok = r.inference && r.inference.tokens ? Object.values(r.inference.tokens).reduce((a, b) => a + b, 0) : 0;
     const ev = r.evaluation || {};
     const steps = (r.steps || []).map(s => `<div><b>${esc(s.step)}</b> ${esc(s.how || s.program || s.model || (s.found ? `found: ${s.found.join(", ") || "nothing"}` : "") || s.why || "")}</div>`).join("");
-    el.innerHTML = `<div class="who">Nous</div><div class="body">${esc(r.reply)}</div><div class="meta">${chipPath(r.pathway)}${(r.programs || []).filter((x, i, a) => a.indexOf(x) === i).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${tok ? `<span class="chip generated">${fmt(tok)} tokens</span>` : ""}<span class="chip">${fmt(r.ms)}ms</span>${ev.passed != null ? `<span class="chip ${ev.passed ? "ok" : "fail"}">${ev.passed ? "checks passed" : "checks failed"}</span>` : ""}<span class="chip"><button type="button" class="how">how?</button></span><span class="chip"><button type="button" class="replay">▶ hear</button></span></div><div class="steps">${steps}</div>`;
+    el.innerHTML = `<div class="who">Nous</div><div class="body">${esc(r.reply)}</div><div class="meta">${chipPath(r.pathway)}${(r.programs || []).filter((x, i, a) => a.indexOf(x) === i).map(x => `<span class="chip">${esc(x)}</span>`).join("")}${tok ? `<span class="chip generated">${fmt(tok)} tokens</span>` : ""}<span class="chip">${fmt(r.ms)}ms</span>${ev.passed != null ? `<span class="chip ${ev.passed ? "ok" : "fail"}">${ev.passed ? "checks passed" : "checks failed"}</span>` : ""}<span class="chip"><button type="button" class="how">how?</button></span><span class="chip"><button type="button" class="replay">▶ hear</button></span><span class="chip"><button type="button" class="copy">copy</button></span></div><div class="steps">${steps}</div>`;
     $(".how", el).addEventListener("click", () => $(".steps", el).classList.toggle("show"));
     $(".replay", el).addEventListener("click", () => speak(r.reply, true));
+    $(".copy", el).addEventListener("click", ev => copyText(r.reply, ev.target));
     $("#chatScroll").scrollTop = 1e9;
     if (!muted) speak(r.reply);
   } catch (err) {
-    el.innerHTML = `<div class="who">Nous</div><div class="body" style="color:var(--muted)">${esc(/E_RATE|429/.test(err.message) ? "Too many messages from here just now. Wait a minute and try again." : `That did not reach Nous: ${err.message}`)}</div>`;
-  } finally { busy = false; }
+    if (err.stopped || current !== mine) return;
+    el.innerHTML = `<div class="who">Nous</div><div class="body" style="color:var(--muted)">${esc(/E_RATE|429/.test(err.message) ? "Too many messages from here just now. Wait a minute and try again." : /E_BUSY|busy/i.test(err.message) ? "Nous is answering many people at once. Try again in a few seconds." : `That did not reach Nous: ${err.message}`)}</div>`;
+  } finally { if (current === mine) { current = null; ready(); } }
 });
 
 /* ---------- voice: Kokoro on the runtime, played through Web Audio ---------- */
 let actx = null, analyser = null, source = null, muted = false;
 const voiceCache = new Map();
 function unlockAudio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); analyser = actx.createAnalyser(); analyser.fftSize = 256; analyser.connect(actx.destination); } catch {} } if (actx && actx.state === "suspended") actx.resume(); }
-$("#mute").addEventListener("click", () => { muted = !muted; $("#muteIcon").textContent = muted ? "🔇" : "🔊"; $("#muteText").textContent = muted ? "voice off" : "voice on"; if (muted) stopAudio(); else unlockAudio(); });
-$("#stopAudio").addEventListener("click", stopAudio);
+$("#mute").addEventListener("click", () => { muted = !muted; $("#muteIcon").textContent = muted ? "🔇" : "🔊"; $("#muteText").textContent = muted ? "voice off" : "voice on"; if (muted) hush(); else unlockAudio(); });
+$("#stopAudio").addEventListener("click", hush);
+let voiceTurn = 0;  // a voice still on its way when the visitor stops it, or talks over it, never plays
 function stopAudio() { try { source && source.stop(); } catch {} source = null; $("#stopAudio").hidden = true; }
+function hush() { voiceTurn++; stopAudio(); }
 async function speak(text, force) {
   if (muted && !force) return; unlockAudio(); if (!actx) return;
+  const turn = ++voiceTurn;
   $("#voiceState").textContent = "voicing…";
   try {
     let buf = voiceCache.get(text);
@@ -756,6 +889,7 @@ async function speak(text, force) {
       buf = await actx.decodeAudioData(bytes.buffer);
       voiceCache.set(text, buf); $("#voiceState").textContent = `kokoro · ${r.ms}ms for ${r.seconds}s`;
     } else $("#voiceState").textContent = "kokoro · open source";
+    if (turn !== voiceTurn) return;
     stopAudio();
     source = actx.createBufferSource(); source.buffer = buf; source.connect(analyser); source.start();
     $("#stopAudio").hidden = false; source.onended = () => { $("#stopAudio").hidden = true; };
@@ -777,9 +911,10 @@ const bars = $$("#wave i"), freq = new Uint8Array(128);
   let rec = null; const btn = $("#mic"); btn.hidden = false;
   btn.addEventListener("click", () => {
     if (rec) { rec.stop(); return; }
+    hush();  // talking over Nous stops its voice
     try { rec = new SR(); } catch { btn.hidden = true; return; }
     rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onresult = e => { say.value = [...e.results].map(r => r[0].transcript).join(" "); send.disabled = !say.value.trim(); if (e.results[e.results.length - 1].isFinal) $("#sayForm").requestSubmit(); };
+    rec.onresult = e => { say.value = [...e.results].map(r => r[0].transcript).join(" "); ready(); if (e.results[e.results.length - 1].isFinal) $("#sayForm").requestSubmit(); };
     rec.onerror = () => { btn.hidden = true; };
     rec.onend = () => { rec = null; btn.classList.remove("rec"); };
     try { rec.start(); btn.classList.add("rec"); } catch { btn.hidden = true; rec = null; }

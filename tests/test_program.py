@@ -68,6 +68,14 @@ def test_build_tests_in_isolation_and_proposes(tmp_path: Path) -> None:
     assert all(r["passed"] for r in got.data["report"])
 
 
+def test_an_empty_slot_node_is_free(tmp_path: Path) -> None:
+    x = h(tmp_path, ANSWER)
+    for n in range(1, 17):  # every slot nous_loop names as a call, none of them a program yet
+        x.graph.nodes[("program", f"nous_cap_{n}")] = {"key": f"nous_cap_{n}", "title": f"nous_cap_{n}", "props": {}}
+    x.call("requirement", {"text": "Compute the days between two dates"})
+    assert x.call("build", {}).data["state"] == "proposed"
+
+
 def test_reaching_out_is_refused_before_anything_runs(tmp_path: Path) -> None:
     bad = dict(ANSWER, program=GOOD.replace("import re", "import re\nimport socket"))
     x = h(tmp_path, bad)

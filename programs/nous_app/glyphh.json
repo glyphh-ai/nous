@@ -11,6 +11,7 @@
     "type": "page",
     "title": "Nous",
     "public": true,
+    "permissions": ["microphone"],
     "functions": ["observe", "say", "speak", "challenge"],
     "public_functions": ["observe", "say", "speak", "challenge"],
     "streams": ["nous_loop", "nous_interact", "nous_voice", "nous_discover", "nous_construct", "nous_evaluate"]

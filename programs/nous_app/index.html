@@ -760,7 +760,7 @@ function ready() {
 say.addEventListener("input", () => { ready(); say.style.height = "auto"; say.style.height = Math.min(120, say.scrollHeight) + "px"; });
 say.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#sayForm").requestSubmit(); }
-  if (e.key === "Escape") { interrupt(); hush(); }
+  if (e.key === "Escape") { interrupt(); hush(); talk.off(); }
 });
 $$(".suggest button").forEach(b => b.addEventListener("click", () => { say.value = b.textContent; ready(); $("#sayForm").requestSubmit(); }));
 function bubble(cls, html) {
@@ -877,10 +877,11 @@ $("#sayForm").addEventListener("submit", async e => {
     $(".replay", el).addEventListener("click", () => speak(r.reply, true));
     $(".copy", el).addEventListener("click", ev => copyText(r.reply, ev.target));
     $("#chatScroll").scrollTop = 1e9;
-    if (!muted) speak(r.reply);
+    speak(r.reply).then(talk.next);  // the conversation's turn back to the visitor once Nous has said it
   } catch (err) {
     if (err.stopped || current !== mine) return;
     el.innerHTML = `<div class="who">Nous</div><div class="body" style="color:var(--muted)">${esc(/E_RATE|429/.test(err.message) ? "Too many messages from here just now. Wait a minute and try again." : /E_BUSY|busy/i.test(err.message) ? "Nous is answering many people at once. Try again in a few seconds." : `That did not reach Nous: ${err.message}`)}</div>`;
+    setTimeout(talk.next);  // after finally lets the reply go
   } finally { if (current === mine) { current = null; ready(); } }
 });
 
@@ -893,7 +894,7 @@ $("#stopAudio").addEventListener("click", hush);
 let voiceTurn = 0;  // a voice still on its way when the visitor stops it, or talks over it, never plays
 function stopAudio() { try { source && source.stop(); } catch {} source = null; $("#stopAudio").hidden = true; }
 function hush() { voiceTurn++; stopAudio(); }
-async function speak(text, force) {
+async function speak(text, force) {  // done when the voice has ended, or at once with none
   if (muted && !force) return; unlockAudio(); if (!actx) return;
   const turn = ++voiceTurn;
   $("#voiceState").textContent = "voicing…";
@@ -907,8 +908,9 @@ async function speak(text, force) {
     } else $("#voiceState").textContent = "kokoro · open source";
     if (turn !== voiceTurn) return;
     stopAudio();
-    source = actx.createBufferSource(); source.buffer = buf; source.connect(analyser); source.start();
-    $("#stopAudio").hidden = false; source.onended = () => { $("#stopAudio").hidden = true; };
+    const playing = source = actx.createBufferSource(); playing.buffer = buf; playing.connect(analyser); playing.start();
+    $("#stopAudio").hidden = false;
+    await new Promise(done => { playing.onended = () => { if (source === playing) { source = null; $("#stopAudio").hidden = true; } done(); }; });
   } catch (e) { $("#voiceState").textContent = "voice unavailable · text only"; }
 }
 const bars = $$("#wave i"), freq = new Uint8Array(128);
@@ -921,20 +923,43 @@ const bars = $$("#wave i"), freq = new Uint8Array(128);
   requestAnimationFrame(meter);
 })();
 
-/* microphone, where the browser allows it on this page */
-(function mic() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
-  let rec = null; const btn = $("#mic"); btn.hidden = false;
+/* microphone: a conversation, hands-free until the visitor turns it off. The visitor's words show in the box as
+   they speak and are sent when they stop; Nous answers aloud; then it listens again. It never listens while Nous is
+   answering or speaking (it would hear itself). The browser allows it only on the page's own host (a sandboxed page
+   has no microphone). */
+const talk = (function mic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, btn = $("#mic");
+  if (!SR) return { next() {}, off() {} };
+  btn.hidden = false;
+  let on = false, rec = null;
+  function listen() {
+    if (!on || rec || current || source) return;
+    try { rec = new SR(); } catch { return off("Listening isn't available in this browser."); }
+    const mine = rec; let sent = false;
+    rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    rec.onresult = e => {
+      say.value = [...e.results].map(r => r[0].transcript).join(""); say.dispatchEvent(new Event("input"));
+      if (e.results[e.results.length - 1].isFinal && say.value.trim()) { sent = true; $("#sayForm").requestSubmit(); }
+    };
+    rec.onerror = e => {  // silence (no-speech) or an abort just listens again; these end the conversation
+      const why = { "not-allowed": "The microphone isn't allowed on this page.", "service-not-allowed": "The microphone isn't allowed on this page.", "audio-capture": "No microphone was found.", network: "Listening needs a connection." }[e.error];
+      if (why) off(why);
+    };
+    rec.onend = () => { if (rec === mine) rec = null; if (!sent) setTimeout(listen, 250); };  // after a send, next() reopens it
+    try { rec.start(); } catch { rec = null; }
+  }
+  function off(why) {
+    on = false; btn.classList.remove("rec"); btn.title = "Speak";
+    const was = rec; rec = null; if (was) try { was.abort(); } catch {}
+    if (why) $("#voiceState").textContent = why;
+  }
   btn.addEventListener("click", () => {
-    if (rec) { rec.stop(); return; }
-    hush();  // talking over Nous stops its voice
-    try { rec = new SR(); } catch { btn.hidden = true; return; }
-    rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onresult = e => { say.value = [...e.results].map(r => r[0].transcript).join(" "); ready(); if (e.results[e.results.length - 1].isFinal) $("#sayForm").requestSubmit(); };
-    rec.onerror = () => { btn.hidden = true; };
-    rec.onend = () => { rec = null; btn.classList.remove("rec"); };
-    try { rec.start(); btn.classList.add("rec"); } catch { btn.hidden = true; rec = null; }
+    if (on) { off(); hush(); return; }
+    on = true; btn.classList.add("rec"); btn.title = "Stop listening";
+    hush(); unlockAudio(); listen();  // talking over Nous stops its voice
   });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && on) { off(); hush(); } });
+  return { next: () => listen(), off };
 })();
 
 /* ---------- challenge ---------- */

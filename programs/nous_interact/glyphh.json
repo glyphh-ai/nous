@@ -1,0 +1,78 @@
+{
+  "name": "nous_interact",
+  "description": "Nous's public interaction: answers what a visitor says by computation where an existing capability can (the network's own state, discovered capabilities), and by a Claude Haiku model only when none can, inside a daily budget; takes challenges as objectives for the loop.",
+  "python": "3.13",
+  "databases": ["sqlite"],
+  "graph": "write",
+  "clis": ["claude"],
+  "contract": {
+    "classifications": ["REASON", "PRESENT"],
+    "purpose": "Interpret a natural-language interaction, answer it through the cheapest pathway that can (deterministic before generative), and turn challenges into objectives.",
+    "consumes": ["graph:program", "graph:nous_objective"],
+    "produces": ["graph:nous_objective", "sqlite:nous_interact"],
+    "side_effects": "internal",
+    "idempotent": false
+  },
+  "functions": {
+    "respond": {
+      "description": "Answer one thing a visitor said: {reply, pathway, steps, programs, inference}",
+      "calls": ["nous_discover.find", "nous_discover.network", "nous_evaluate.score"],
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "history": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "properties": { "who": { "type": "string", "enum": ["visitor", "nous"] }, "text": { "type": "string", "maxLength": 1200 } }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string", "maxLength": 200 },
+                "type": { "type": "string", "maxLength": 100 },
+                "data": { "type": "string", "maxLength": 900000 },
+                "text": { "type": "string", "maxLength": 200000 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "challenge": {
+      "description": "Take a problem as an objective for the loop: {objective}",
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 4, "maxLength": 1000 },
+          "expected": { "type": ["string", "number", "null"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "attempt": {
+      "description": "The generative pathway for an objective no capability answered: an attempt and the computational requirement it exposes",
+      "inputs": {
+        "type": "object",
+        "required": ["objective"],
+        "properties": {
+          "objective": { "type": "string", "maxLength": 1000 },
+          "tried": { "type": "array", "items": { "type": "string" }, "maxItems": 20 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "limits": { "seconds": 120, "memory_mb": 512 }
+}

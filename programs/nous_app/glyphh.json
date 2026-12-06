@@ -1,0 +1,97 @@
+{
+  "name": "nous_app",
+  "kind": "app",
+  "description": "Nous's public page: talk to it and hear it, watch its network work as it works, explore its capabilities and contracts, and give it problems. Everything drawn is read from the runtime.",
+  "python": "3.13",
+  "graph": "read",
+  "history": "read",
+  "databases": ["sqlite"],
+  "app": {
+    "entry": "index.html",
+    "type": "page",
+    "title": "Nous",
+    "public": true,
+    "permissions": ["microphone"],
+    "functions": ["observe", "say", "speak", "challenge"],
+    "public_functions": ["observe", "say", "speak", "challenge"],
+    "streams": ["nous_loop", "nous_interact", "nous_voice", "nous_discover", "nous_construct", "nous_evaluate"]
+  },
+  "contract": {
+    "classifications": ["PRESENT"],
+    "purpose": "The public interface to Nous: interaction, observation of real computational activity, and exploration of the network.",
+    "consumes": ["graph:nous_objective", "graph:nous_requirement", "graph:nous_construction"],
+    "side_effects": "none"
+  },
+  "schedules": [{ "function": "refresh", "cron": "*/2 * * * *", "name": "snapshot", "input": {} }],
+  "functions": {
+    "refresh": {
+      "description": "The snapshot read again and published for the page",
+      "calls": ["nous_discover.network", "nous_loop.status", "nous_evaluate.summary"],
+      "inputs": { "type": "object", "additionalProperties": false }
+    },
+    "observe": {
+      "description": "Everything the page draws, read from the runtime",
+      "calls": ["nous_discover.network", "nous_loop.status", "nous_evaluate.summary"],
+      "inputs": { "type": "object", "additionalProperties": false }
+    },
+    "say": {
+      "description": "A visitor's words to Nous",
+      "calls": ["nous_interact.respond"],
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "history": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "properties": { "who": { "type": "string", "enum": ["visitor", "nous"] }, "text": { "type": "string", "maxLength": 1200 } }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string", "maxLength": 200 },
+                "type": { "type": "string", "maxLength": 100 },
+                "data": { "type": "string", "maxLength": 900000 },
+                "text": { "type": "string", "maxLength": 200000 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "speak": {
+      "description": "A reply read aloud",
+      "calls": ["nous_voice.speak"],
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 600 } },
+        "additionalProperties": false
+      }
+    },
+    "challenge": {
+      "description": "A problem for Nous's loop",
+      "calls": ["nous_interact.challenge"],
+      "inputs": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 4, "maxLength": 1000 },
+          "expected": { "type": ["string", "number", "null"] }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "limits": { "seconds": 330, "memory_mb": 128 }
+}

@@ -1,0 +1,38 @@
+{
+  "name": "nous_evaluate",
+  "description": "Nous's evaluation of outcomes: deterministic checks of an answer against its objective (answered, in bounds, matching an expected answer when one is known, claiming nothing the system state cannot support), kept with the pathway that made it so results can be compared by pathway.",
+  "python": "3.13",
+  "databases": ["sqlite"],
+  "contract": {
+    "classifications": ["VALIDATE"],
+    "purpose": "Score a computational outcome against its objective by deterministic checks and keep the result for comparison.",
+    "produces": ["sqlite:nous_evaluate"],
+    "side_effects": "internal",
+    "idempotent": false
+  },
+  "functions": {
+    "score": {
+      "description": "Checks one outcome and keeps the result: {passed, score, checks}",
+      "inputs": {
+        "type": "object",
+        "required": ["objective", "answer", "pathway"],
+        "properties": {
+          "objective": { "type": "string", "maxLength": 4000 },
+          "answer": { "type": "string", "maxLength": 20000 },
+          "pathway": { "type": "string", "enum": ["deterministic", "composed", "generative", "none"] },
+          "expected": { "type": ["string", "number", "null"] },
+          "programs": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
+          "inference_tokens": { "type": "integer", "minimum": 0 },
+          "source": { "type": "string", "maxLength": 40 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "description": "The evaluations so far, by pathway: how many, how many passed, the tokens they used",
+      "writes": false,
+      "inputs": { "type": "object", "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 365 } }, "additionalProperties": false }
+    }
+  },
+  "limits": { "seconds": 20, "memory_mb": 128 }
+}

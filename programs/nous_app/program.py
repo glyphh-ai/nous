@@ -5,6 +5,8 @@
                (ctx.history), the objectives, requirements and constructions (the graph). One snapshot serves every
                visitor: it is read again at most every FRESH seconds, by one run at a time (a lease in this program's
                database); while it is being read, everyone else gets the last one, marked with its age.
+               Each fresh read is also published as `snapshot` state, which the page reads first with no run at all.
+    refresh    {}  observe on a schedule (every two minutes), so the published snapshot is never older than that.
     say        {text, history?}  a visitor's words to Nous (nous_interact.respond).
     speak      {text}  a reply read aloud (nous_voice.speak).
     challenge  {text, expected?}  a problem for the loop (nous_interact.challenge).
@@ -23,6 +25,8 @@ from rrotor import Ctx, Result
 from rrotor.errors import CallError, GraphError, HistoryError
 
 FRESH = 120  # seconds a snapshot is served before it is read again (a read is four runs: the CPU is shared and small)
+SNAPSHOT = "snapshot"  # the published state the page reads first: `GET state/snapshot`, served from memory, no run
+STATE_MAX = 900_000  # bytes, under rrotor's 1 MB for a state with room for its wrapper
 LEASE = 120  # seconds one run may hold the read before another may take it over (a run that died holding it)
 
 
@@ -86,11 +90,11 @@ def _served(body: dict[str, Any], at: float, now: float) -> Result:
     return Result.done({**body, "read_at": at, "age": round(now - at, 1)})
 
 
-def observe(ctx: Ctx, inputs: dict[str, Any]) -> Result:
+def observe(ctx: Ctx, inputs: dict[str, Any], fresh: float = FRESH) -> Result:
     _schema(ctx)
     now = time.time()
     last = _last(ctx)
-    if last and now - last[0] < FRESH:
+    if last and now - last[0] < fresh:
         return _served(last[1], last[0], now)
     holder = uuid.uuid4().hex
     if not _take(ctx, holder, now):
@@ -101,10 +105,19 @@ def observe(ctx: Ctx, inputs: dict[str, Any]) -> Result:
         at = time.time()
         with ctx.db:
             ctx.db.execute("insert or replace into snapshot (id, at, body) values (1, ?, ?)", (at, json.dumps(body)))
+        published = {**body, "read_at": at}
+        if len(json.dumps(published)) < STATE_MAX:  # a state is 1 MB at most: past it the page calls observe instead
+            ctx.publish(SNAPSHOT, published, seconds=30)
     finally:
         with ctx.db:
             ctx.db.execute("update lease set holder = null, until = 0 where id = 1 and holder = ?", (holder,))
     return _served(body, at, time.time())
+
+
+def refresh(ctx: Ctx, inputs: dict[str, Any]) -> Result:
+    """The snapshot read again on a schedule and published (`state/snapshot`), so the page reads it with no run."""
+    data = dict(observe(ctx, inputs, fresh=30).data or {})
+    return Result.done({"read_at": data.get("read_at"), "age": data.get("age")})
 
 
 def say(ctx: Ctx, inputs: dict[str, Any]) -> Result:

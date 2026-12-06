@@ -21,7 +21,13 @@
     "consumes": ["graph:nous_objective", "graph:nous_requirement", "graph:nous_construction"],
     "side_effects": "none"
   },
+  "schedules": [{ "function": "refresh", "cron": "*/2 * * * *", "name": "snapshot", "input": {} }],
   "functions": {
+    "refresh": {
+      "description": "The snapshot read again and published for the page",
+      "calls": ["nous_discover.network", "nous_loop.status", "nous_evaluate.summary"],
+      "inputs": { "type": "object", "additionalProperties": false }
+    },
     "observe": {
       "description": "Everything the page draws, read from the runtime",
       "calls": ["nous_discover.network", "nous_loop.status", "nous_evaluate.summary"],

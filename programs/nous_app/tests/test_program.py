@@ -74,3 +74,13 @@ def test_a_lease_left_by_a_dead_run_is_taken_over(tmp_path: Path) -> None:
     db(tmp_path, ("update snapshot set at = 0",), ("update lease set holder = 'dead', until = ?", (time.time() - 1,)))
     h, data = visit(tmp_path)
     assert reads(h) == 3 and data["age"] < app.FRESH
+
+
+def test_a_fresh_read_is_published_for_the_page_and_refresh_reads_again(tmp_path: Path) -> None:
+    h, data = visit(tmp_path)
+    assert h.published["snapshot"]["network"] == data["network"] and "read_at" in h.published["snapshot"]
+    again = Harness(
+        app, tmp_path, database=tmp_path / "db.sqlite3", graph=graph_with({}), history=FakeHistory(), calls=CALLS
+    )
+    db(tmp_path, ("update snapshot set at = ?", (time.time() - 60,)))
+    assert again.call("refresh", {}).status == "done" and "snapshot" in again.published

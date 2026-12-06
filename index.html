@@ -665,13 +665,27 @@ function problem(key, msg) {
   const list = Object.values(problems), box = $("#alert");
   box.hidden = !list.length; box.innerHTML = list.map(m => `<div>${esc(m)}</div>`).join("");
 }
+async function snapshot() {
+  const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 15000);
+  try {
+    const r = await fetch("state/snapshot", { cache: "no-cache", signal: stop.signal });
+    if (!r.ok) return null;
+    const j = await r.json(), body = j && j.data; // rrotor keeps a state as {data, seconds}
+    if (!body || typeof body.read_at !== "number") return null;
+    const age = Date.now() / 1000 - body.read_at;
+    return age > 300 ? null : { ...body, age: Math.round(age) };
+  } finally { clearTimeout(limit); }
+}
 async function refresh() {
   clearTimeout(timer); timer = null;
   if (reading) return;
   if (document.hidden) return; // the tab coming back reads (visibilitychange)
   reading = true;
   let got;
-  try { got = await api("observe", {}, 60); }
+  // the published snapshot first: served from memory with no run, so it answers at once even while the CPU is busy;
+  // a call (a run) only when nothing is published yet or what is published is over five minutes old
+  try { got = await snapshot(); } catch {}
+  if (!got) try { got = await api("observe", {}, 150); }
   catch (e) {
     failures += 1;
     const wait = jitter(Math.min(MAX_BACKOFF, 8000 * 2 ** (failures - 1)));
